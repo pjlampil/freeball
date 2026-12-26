@@ -6,9 +6,16 @@
   <% if @match.best_of %>
     <span class="text-gray-500 text-sm">Best of <%= @match.best_of %></span>
   <% end %>
-  <% if @frame.started_at %>
-    <span id="frame-elapsed" class="ml-auto text-gray-500 text-sm font-mono tabular-nums"><%= "Frame #{format_duration(@frame.elapsed_seconds)}" %></span>
-  <% end %>
+  <div class="ml-auto flex items-center gap-3">
+    <% if @frame.started_at %>
+      <span id="frame-elapsed" class="text-gray-500 text-sm font-mono tabular-nums"><%= "Frame #{format_duration(@frame.elapsed_seconds)}" %></span>
+    <% end %>
+    <% if current_user&.superuser? %>
+      <%= button_to "Delete", frame_path(@frame), method: :delete,
+          form: { data: { turbo_confirm: "Delete this frame and all its data? This cannot be undone." } },
+          class: "text-xs text-red-700 hover:text-red-400 transition-colors bg-transparent border-0 cursor-pointer p-0" %>
+    <% end %>
+  </div>
 </div>
 
 <%= render "frames/frame", frame: @frame %>

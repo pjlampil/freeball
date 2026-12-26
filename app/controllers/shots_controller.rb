@@ -84,26 +84,6 @@ class ShotsController < ApplicationController
       (@shot.foul? && @frame.black_is_last_remaining?)
   end
 
-  def check_match_complete(match)
-    needed = match.frames_needed_to_win
-
-    if needed && (match.player1_frames >= needed || match.player2_frames >= needed)
-      match.update!(status: :completed, current_frame: nil)
-      return
-    end
-
-    # Open-ended match or win threshold not yet reached — start the next frame
-    next_frame_number = match.frames.count + 1
-    next_breaker = @frame.first_to_break == match.player1 ? match.player2 : match.player1
-    new_frame = match.frames.create!(
-      frame_number: next_frame_number,
-      first_to_break: next_breaker,
-      status: :in_progress
-    )
-    match.update!(current_frame: new_frame)
-    new_frame.visits.create!(player: next_breaker, visit_number: 1)
-  end
-
   def set_visit
     @visit = Visit.find(params[:visit_id])
   end

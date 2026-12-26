@@ -67,8 +67,19 @@
 
   <%# Action buttons %>
   <% if @match.upcoming? && user_signed_in? %>
-    <%= button_to "Start Match", start_match_path(@match), method: :post,
+    <%= button_to @match.frames.any? ? "Start next frame" : "Start Match", start_match_path(@match), method: :post,
         class: "w-full bg-green-600 hover:bg-green-500 text-white font-bold py-4 rounded-2xl text-lg transition-colors" %>
+  <% elsif @match.in_progress? && @match.current_frame.nil? && user_signed_in? %>
+    <div class="space-y-3">
+      <%= button_to "Start next frame", start_match_path(@match), method: :post,
+          class: "w-full bg-green-600 hover:bg-green-500 text-white font-bold py-4 rounded-2xl text-lg transition-colors" %>
+      <% if @match.best_of.nil? && @match.frames.completed.any? &&
+            (@match.player1 == current_user || @match.player2 == current_user) %>
+        <%= button_to "End match", finish_match_path(@match), method: :post,
+            form: { data: { turbo_confirm: "End the match here? No more frames will be added." } },
+            class: "w-full py-3 bg-transparent border border-gray-700 hover:border-red-900 text-gray-500 hover:text-red-400 text-sm font-medium rounded-2xl transition-colors" %>
+      <% end %>
+    </div>
   <% elsif @match.in_progress? && @match.current_frame %>
     <% if user_signed_in? %>
       <div class="flex gap-3">
@@ -114,6 +125,12 @@
                 <% end %>
               <% elsif frame.in_progress? && user_signed_in? %>
                 <%= link_to "Score", frame_path(frame), class: "text-xs text-green-400 hover:text-green-300 font-medium" %>
+              <% end %>
+              <% if current_user&.superuser? %>
+                <%= button_to "Delete", frame_path(frame), method: :delete,
+                    form: { data: { turbo_confirm: "Delete frame #{frame.frame_number} and all its data? This cannot be undone." } },
+                    form_class: "inline",
+                    class: "text-xs text-red-700 hover:text-red-400 transition-colors bg-transparent border-0 cursor-pointer p-0" %>
               <% end %>
             </div>
           </div>

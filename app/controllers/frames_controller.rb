@@ -1,5 +1,6 @@
 class FramesController < ApplicationController
   skip_before_action :authenticate_user!, only: [ :show, :stats ]
+  before_action :require_superuser!, only: [ :destroy ]
   before_action :set_frame
 
   def show
@@ -137,16 +138,13 @@ class FramesController < ApplicationController
     # Clear pending winner if the deleted shot was what set it
     @frame.update!(pending_winner: nil) if frame_had_pending
 
-    # Un-complete the frame (and any auto-created next frame / match completion)
+    # Un-complete the frame (and any next frame / match completion)
     if frame_was_completed
       match = @frame.match.reload
-      if match.completed?
-        match.update!(status: :in_progress, current_frame: @frame)
-      elsif match.current_frame && match.current_frame != @frame
-        next_frame = match.current_frame
-        match.update!(current_frame: @frame, status: :in_progress)
-        next_frame.destroy!
+      if match.current_frame && match.current_frame != @frame
+        match.current_frame.destroy!
       end
+      match.update!(status: :in_progress, current_frame: @frame)
       @frame.update!(status: :in_progress, winner: nil, completed_at: nil)
       @frame.reload
     end
@@ -235,13 +233,14 @@ class FramesController < ApplicationController
     pending = @frame.pending_winner
     return redirect_to frame_path(@frame) unless pending
 
+    match = @frame.match
     @frame.update!(status: :completed, winner: pending, pending_winner: nil, completed_at: Time.current)
-    check_match_complete(@frame.match)
+    check_match_complete(match)
     MatchChannel.broadcast_frame_update(@frame)
 
     respond_to do |format|
       format.json { render json: { ok: true } }
-      format.any  { redirect_to after_frame_path }
+      format.any  { redirect_to match_path(match) }
     end
   end
 
@@ -260,15 +259,48 @@ class FramesController < ApplicationController
     redirect_to match_path(match)
   end
 
-  private
+  def destroy
+    match = @frame.match
+    was_current = match.current_frame_id == @frame.id
+    deleted_frame_id = @frame.id
 
-  def after_frame_path
-    match = @frame.match.reload
-    match.completed? ? match_path(match) : frame_path(match.current_frame)
+    @frame.destroy!
+    match.reload
+
+    if was_current
+      match.update!(current_frame: nil)
+      needed = match.frames_needed_to_win
+
+      if match.frames.none?
+        match.update!(status: :upcoming)
+      elsif needed && (match.player1_frames >= needed || match.player2_frames >= needed)
+        match.update!(status: :completed)
+      else
+        match.update!(status: :in_progress)
+      end
+    elsif match.completed? && match.frames_needed_to_win
+      # Reopen a completed match if deleting a frame took away the win
+      needed = match.frames_needed_to_win
+      if match.player1_frames < needed && match.player2_frames < needed
+        match.update!(status: :in_progress)
+      end
+    end
+
+    ActionCable.server.broadcast("match_#{match.id}", {
+      frame_id: match.current_frame_id || deleted_frame_id
+    })
+
+    redirect_to match_path(match), notice: "Frame deleted."
   end
+
+  private
 
   def set_frame
     @frame = Frame.find(params[:id])
+  end
+
+  def require_superuser!
+    redirect_to root_path, alert: "Not authorized." unless current_user&.superuser?
   end
 
   def check_match_complete(match)
@@ -276,18 +308,8 @@ class FramesController < ApplicationController
 
     if needed && (match.player1_frames >= needed || match.player2_frames >= needed)
       match.update!(status: :completed, current_frame: nil)
-      return
+    else
+      match.update!(status: :in_progress, current_frame: nil)
     end
-
-    # Open-ended match or win threshold not yet reached — start the next frame
-    next_frame_number = match.frames.count + 1
-    next_breaker = @frame.first_to_break == match.player1 ? match.player2 : match.player1
-    new_frame = match.frames.create!(
-      frame_number: next_frame_number,
-      first_to_break: next_breaker,
-      status: :in_progress
-    )
-    match.update!(current_frame: new_frame)
-    new_frame.visits.create!(player: next_breaker, visit_number: 1)
   end
 end

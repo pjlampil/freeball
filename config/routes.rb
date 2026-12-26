@@ -17,7 +17,7 @@ Rails.application.routes.draw do
   root "matches#index"
 
   resources :matches, only: [ :index, :show, :new, :create, :edit, :update, :destroy ] do
-    resources :frames, only: [ :show ], shallow: true do
+    resources :frames, only: [ :show, :destroy ], shallow: true do
       resources :visits, only: [ :create ] do
         resources :shots, only: [ :create ]
       end

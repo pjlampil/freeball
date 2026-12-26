@@ -95,11 +95,17 @@ class MatchesController < ApplicationController
   end
 
   def start
-    return redirect_to @match if @match.in_progress? || @match.completed?
+    return redirect_to @match if @match.completed? || (@match.in_progress? && @match.current_frame.present?)
 
-    first_breaker = [ @match.player1, @match.player2 ].sample
+    last_frame = @match.frames.order(:frame_number).last
+    frame_number = last_frame ? last_frame.frame_number + 1 : 1
+    first_breaker = if last_frame&.first_to_break
+      last_frame.first_to_break == @match.player1 ? @match.player2 : @match.player1
+    else
+      [ @match.player1, @match.player2 ].sample
+    end
     frame = @match.frames.create!(
-      frame_number: 1,
+      frame_number: frame_number,
       first_to_break: first_breaker,
       status: :in_progress
     )
