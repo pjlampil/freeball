@@ -31,17 +31,32 @@
   // ── Wake lock / keep screen on ───────────────────────────────────────────
   // Lives here (outside the replaced frame div) so state survives re-renders.
   (function() {
+    var STORAGE_KEY = "wakeLockEnabled:match-<%= @match.id %>";
     var wakeLock = null;
     var noSleep = null;
     var noSleepActive = false;
+    var enabled = false;
+    var activating = false;
+    var gestureRetryArmed = false;
 
-    function isOn() { return !!(wakeLock || noSleepActive); }
+    try {
+      var saved = localStorage.getItem(STORAGE_KEY);
+      if (saved === null) saved = sessionStorage.getItem(STORAGE_KEY);
+      enabled = saved === "true";
+    } catch (e) {}
+
+    function isActive() { return !!(wakeLock || noSleepActive); }
+
+    function savePreference() {
+      try { localStorage.setItem(STORAGE_KEY, enabled ? "true" : "false"); } catch (e) {}
+      try { sessionStorage.setItem(STORAGE_KEY, enabled ? "true" : "false"); } catch (e) {}
+    }
 
     function updateWakeLockButton() {
       var btn = document.getElementById("wake-lock-toggle");
       var state = document.getElementById("wake-lock-state");
       if (!btn || !state) return;
-      if (isOn()) {
+      if (enabled) {
         state.textContent = "On";
         btn.classList.remove("text-white", "border-gray-600");
         btn.classList.add("text-yellow-400", "border-yellow-800");
@@ -53,47 +68,101 @@
     }
 
     async function acquireWakeLock() {
-      wakeLock = await navigator.wakeLock.request("screen");
-      wakeLock.addEventListener("release", function() { wakeLock = null; updateWakeLockButton(); });
+      if (!("wakeLock" in navigator)) throw new Error("Wake Lock not supported");
+      var lock = await navigator.wakeLock.request("screen");
+      wakeLock = lock;
+      lock.addEventListener("release", function() {
+        if (wakeLock === lock) wakeLock = null;
+        if (enabled && document.visibilityState === "visible") activate();
+      });
     }
 
-    function enableNoSleep() {
+    async function enableNoSleep() {
+      if (typeof NoSleep === "undefined") throw new Error("NoSleep unavailable");
       if (!noSleep) noSleep = new NoSleep();
-      noSleep.enable();
+      await noSleep.enable();
       noSleepActive = true;
     }
 
-    document.getElementById("wake-lock-toggle").addEventListener("click", async function() {
-      if ("wakeLock" in navigator) {
-        if (wakeLock) {
-          await wakeLock.release(); wakeLock = null;
-        } else {
-          try { await acquireWakeLock(); }
-          catch (e) { enableNoSleep(); }
+    function disableNoSleep() {
+      if (noSleep && noSleepActive) noSleep.disable();
+      noSleepActive = false;
+    }
+
+    function onUserGesture() {
+      if (!enabled || isActive()) {
+        removeGestureRetry();
+        return;
+      }
+      activate();
+    }
+
+    function armGestureRetry() {
+      if (gestureRetryArmed) return;
+      gestureRetryArmed = true;
+      ["pointerdown", "touchstart", "click"].forEach(function(type) {
+        document.addEventListener(type, onUserGesture, { passive: true, capture: true });
+      });
+    }
+
+    function removeGestureRetry() {
+      if (!gestureRetryArmed) return;
+      gestureRetryArmed = false;
+      ["pointerdown", "touchstart", "click"].forEach(function(type) {
+        document.removeEventListener(type, onUserGesture, { capture: true });
+      });
+    }
+
+    async function activate() {
+      if (!enabled || isActive() || activating) return;
+      activating = true;
+      try {
+        if ("wakeLock" in navigator) {
+          try {
+            await acquireWakeLock();
+            return;
+          } catch (e) {
+            if (typeof NoSleep === "undefined") throw e;
+          }
         }
-      } else if (typeof NoSleep !== "undefined") {
-        if (noSleepActive) { noSleep.disable(); noSleepActive = false; }
-        else { enableNoSleep(); }
-      }
-      sessionStorage.setItem("wakeLockEnabled", isOn() ? "true" : "false");
-      updateWakeLockButton();
-    });
-
-    document.addEventListener("visibilitychange", async function() {
-      if (wakeLock && document.visibilityState === "visible") {
-        try { await acquireWakeLock(); updateWakeLockButton(); } catch (e) {}
-      }
-    });
-
-    // Restore saved preference on page load
-    if (sessionStorage.getItem("wakeLockEnabled") === "true") {
-      if ("wakeLock" in navigator) {
-        acquireWakeLock().then(updateWakeLockButton).catch(function() {});
-      } else if (typeof NoSleep !== "undefined") {
-        enableNoSleep();
+        await enableNoSleep();
+      } catch (e) {
+        // Activation can be blocked until a user gesture — retry on next one.
+      } finally {
+        activating = false;
         updateWakeLockButton();
+        if (isActive()) removeGestureRetry();
+        else if (enabled) armGestureRetry();
       }
     }
+
+    document.getElementById("wake-lock-toggle").addEventListener("click", async function() {
+      enabled = !enabled;
+      savePreference();
+      updateWakeLockButton();
+
+      if (enabled) {
+        await activate();
+      } else {
+        removeGestureRetry();
+        disableNoSleep();
+        var lock = wakeLock;
+        wakeLock = null;
+        if (lock) {
+          try { await lock.release(); } catch (e) {}
+        }
+      }
+    });
+
+    document.addEventListener("visibilitychange", function() {
+      if (document.visibilityState === "visible" && enabled && !noSleepActive) {
+        activate();
+      }
+    });
+
+    // Restore saved preference on page load and across all frames in this match
+    updateWakeLockButton();
+    if (enabled) activate();
   })();
 </script>
 
