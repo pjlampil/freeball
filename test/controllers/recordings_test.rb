@@ -115,7 +115,8 @@ class RecordingsTest < ActionDispatch::IntegrationTest
     get match_path(@match)
 
     assert_response :success
-    assert_select "video source[src='#{playback_match_recording_path(@match, recording)}']"
+    assert_select "[data-controller='recording-player']"
+    assert_select "video:not([controls]) source[src='#{playback_match_recording_path(@match, recording)}']"
   end
 
   test "playback redirects to a presigned R2 URL" do

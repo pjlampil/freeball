@@ -6,6 +6,17 @@ module ApplicationHelper
     "#{h}:#{m.to_s.rjust(2, '0')}"
   end
 
+  def format_video_duration(seconds)
+    return "—" if seconds.nil?
+    h, remainder = seconds.to_i.divmod(3600)
+    m, s = remainder.divmod(60)
+    if h.positive?
+      "#{h}:#{m.to_s.rjust(2, '0')}:#{s.to_s.rjust(2, '0')}"
+    else
+      "#{m}:#{s.to_s.rjust(2, '0')}"
+    end
+  end
+
   def match_status_badge(match)
     case match.status
     when "upcoming"    then "bg-gray-700 text-gray-300"
