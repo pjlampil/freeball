@@ -20,13 +20,19 @@
   <div id="stream-status" class="text-center text-gray-500 text-sm">Camera off</div>
   <div id="recording-status" class="text-center text-xs text-gray-500"></div>
 
+  <label class="flex items-center justify-center gap-2 text-sm text-gray-400 cursor-pointer select-none">
+    <input type="checkbox" id="record-to-cloud"
+           class="h-4 w-4 rounded border-gray-600 bg-gray-800 text-green-500 focus:ring-green-500 focus:ring-offset-0">
+    <span>Save recording to cloud</span>
+  </label>
+
   <button id="stream-btn" onclick="toggleStream()"
           class="w-full py-3 bg-red-700 hover:bg-red-600 text-white font-bold rounded-2xl text-base transition-colors active:scale-95">
     Go live
   </button>
 
   <p class="text-xs text-gray-600 text-center">
-    Viewers on the watch page will see your camera feed. The match is recorded with the score overlay while you go live.
+    Viewers on the watch page will see your camera feed.
   </p>
 </div>
 
@@ -525,6 +531,7 @@
     if (streaming) {
       streaming = false
       stopRecording()
+      document.getElementById("record-to-cloud").disabled = false
       localStream.getTracks().forEach(t => t.stop())
       localStream = null
       document.getElementById("preview").srcObject = null
@@ -548,11 +555,17 @@
         document.getElementById("stream-btn").classList.replace("bg-red-700", "bg-gray-700")
         document.getElementById("stream-btn").classList.replace("hover:bg-red-600", "hover:bg-gray-600")
         document.getElementById("stream-status").textContent = "🔴 Live"
-        setRecordingStatus("Starting cloud recording…", "muted")
-        startRecording(localStream).catch(error => {
-          console.error("Recording start failed", error)
-          setRecordingStatus("Cloud recording unavailable", "error")
-        })
+        const recordCheckbox = document.getElementById("record-to-cloud")
+        recordCheckbox.disabled = true
+        if (recordCheckbox.checked) {
+          setRecordingStatus("Starting cloud recording…", "muted")
+          startRecording(localStream).catch(error => {
+            console.error("Recording start failed", error)
+            setRecordingStatus("Cloud recording unavailable", "error")
+          })
+        } else {
+          setRecordingStatus("")
+        }
       } catch(e) {
         document.getElementById("stream-status").textContent = "Error: " + (e.message || e.name || e)
       }

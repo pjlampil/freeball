@@ -49,6 +49,7 @@ class MatchesStreamOverlayTest < ActionDispatch::IntegrationTest
       assert_select "[data-overlay-player='#{@alice.id}'] [data-overlay-points]", text: "8"
       assert_select "[data-overlay-break]", text: "Break 8"
     end
+    assert_select "input#record-to-cloud[type='checkbox']:not([checked]):not([disabled])"
   end
 
   test "overlay does not show a break badge for an empty active visit" do
