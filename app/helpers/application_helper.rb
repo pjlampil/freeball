@@ -39,6 +39,20 @@ module ApplicationHelper
     end
   end
 
+  def ball_hex_color(ball)
+    case ball.to_s
+    when "red"       then "#dc2626"
+    when "yellow"    then "#facc15"
+    when "green"     then "#16a34a"
+    when "brown"     then "#92400e"
+    when "blue"      then "#2563eb"
+    when "pink"      then "#f472b6"
+    when "black"     then "#111827"
+    when "free_ball" then "#9333ea"
+    else                  "#6b7280"
+    end
+  end
+
   # CSS radial gradient that gives each ball a 3-D sphere appearance
   def ball_gradient(ball)
     case ball.to_s

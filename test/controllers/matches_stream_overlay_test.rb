@@ -37,6 +37,44 @@ class MatchesStreamOverlayTest < ActionDispatch::IntegrationTest
       assert_select "[data-overlay-frames='#{@bob.id}']", text: "0"
       assert_select "[data-overlay-player='#{@bob.id}'] [data-overlay-points]", text: "0"
     end
+    assert_select "[data-overlay-event][data-overlay-event-type='pot']" do
+      assert_select "[data-overlay-event-pill]", text: /Alice pots Black/
+      assert_select "[data-overlay-event-pill]", text: /\+7/
+    end
+  end
+
+  test "overlay shows a foul animation with the foul value and opponent" do
+    visit = @frame.visits.first
+    visit.shots.create!(ball: :red, result: :foul, foul_value: 4, sequence: 3)
+
+    get watch_match_path(@match)
+
+    assert_response :success
+    assert_select "[data-overlay-event][data-overlay-event-type='foul']" do
+      assert_select "[data-overlay-event-pill]", text: /Foul — Alice/
+      assert_select "[data-overlay-event-pill]", text: /4 to Bob/
+    end
+  end
+
+  test "overlay shows a miss animation when a visit ends without a shot" do
+    visit = @frame.visits.first
+    visit.update!(ended_by: :miss, updated_at: 1.second.from_now)
+    @frame.visits.create!(player: @bob, visit_number: 2)
+
+    get watch_match_path(@match)
+
+    assert_response :success
+    assert_select "[data-overlay-event][data-overlay-event-type='miss'] [data-overlay-event-pill]",
+                  text: /Alice misses/
+  end
+
+  test "overlay event disappears once it is old" do
+    @frame.visits.first.shots.update_all(created_at: 5.seconds.ago, updated_at: 5.seconds.ago)
+
+    get watch_match_path(@match)
+
+    assert_response :success
+    assert_select "[data-overlay-event]", count: 0
   end
 
   test "stream preview includes the same score overlay" do
@@ -48,6 +86,7 @@ class MatchesStreamOverlayTest < ActionDispatch::IntegrationTest
     assert_select "#preview + #stream-overlay #stream-overlay-content" do
       assert_select "[data-overlay-player='#{@alice.id}'] [data-overlay-points]", text: "8"
       assert_select "[data-overlay-break]", text: "Break 8"
+      assert_select "[data-overlay-event][data-overlay-event-type='pot']"
     end
     assert_select "input#record-to-cloud[type='checkbox']:not([checked]):not([disabled])"
   end

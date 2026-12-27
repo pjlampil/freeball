@@ -62,6 +62,11 @@ class Frame < ApplicationRecord
     current_visit&.player
   end
 
+  def last_shot
+    Shot.joins(:visit).where(visits: { frame_id: id })
+        .order("visits.visit_number DESC, shots.sequence DESC").first
+  end
+
   def reds_remaining
     reds_potted = visits.joins(:shots).where(shots: { ball: :red, result: :potted }).count
     [ match.reds_count - reds_potted - removed_reds, 0 ].max
