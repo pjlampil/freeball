@@ -47,11 +47,14 @@ class RecordingsTest < ActionDispatch::IntegrationTest
     @fake_r2 = FakeR2Client.new
     @previous_client = R2Storage.instance_variable_get(:@client)
     R2Storage.instance_variable_set(:@client, @fake_r2)
+    @previous_configured = R2Storage.method(:configured?)
+    R2Storage.define_singleton_method(:configured?) { true }
     sign_in @alice
   end
 
   teardown do
     R2Storage.instance_variable_set(:@client, @previous_client)
+    R2Storage.define_singleton_method(:configured?, @previous_configured)
   end
 
   test "starting a recording initiates an R2 multipart upload" do
