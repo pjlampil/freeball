@@ -48,7 +48,7 @@
   let localStream = null
   let streaming = false
   let recordingState = null
-  let overlayEventClock = null
+  const overlayAnimationClocks = {}
   const peers = {} // viewerId -> RTCPeerConnection
   const pendingCandidates = new Map() // viewerId -> ICE candidates received before the answer was applied
 
@@ -157,8 +157,8 @@
         id: ev.overlayEventId || "",
         type: ev.overlayEventType || "",
         side: ev.overlayEventSide || "left",
-        ageMs: parseInt(ev.overlayEventAgeMs || "0", 10),
-        durationMs: parseInt(ev.overlayEventDurationMs || "2800", 10),
+        ageMs: parseInt(ev.overlayAnimationAgeMs || "0", 10),
+        durationMs: parseInt(ev.overlayAnimationDurationMs || "2800", 10),
         playerName: ev.overlayEventPlayerName || "",
         ball: ev.overlayEventBall || "",
         ballLabel: ev.overlayEventBallLabel || "",
@@ -166,6 +166,17 @@
         points: parseInt(ev.overlayEventPoints || "0", 10),
         foulValue: parseInt(ev.overlayEventFoulValue || "0", 10),
         opponentName: ev.overlayEventOpponentName || ""
+      }
+    }
+
+    const breakEl = document.querySelector("#stream-overlay-content [data-overlay-break]")
+    let breakAnimation = null
+    if (breakEl) {
+      const bd = breakEl.dataset
+      breakAnimation = {
+        id: bd.overlayBreakId || "break",
+        ageMs: parseInt(bd.overlayAnimationAgeMs || "0", 10),
+        durationMs: parseInt(bd.overlayAnimationDurationMs || "4500", 10)
       }
     }
 
@@ -180,21 +191,51 @@
       player2Frames: parseInt(d.player2Frames || "0", 10),
       activePlayerId: d.activePlayerId || null,
       breakScore: parseInt(d.break || "0", 10),
+      breakAnimation: breakAnimation,
       event: event
     }
   }
 
-  function overlayEventElapsedMs(event) {
-    if (!event) {
-      overlayEventClock = null
+  function overlayAnimationElapsedMs(key, animation) {
+    if (!animation) {
+      delete overlayAnimationClocks[key]
       return null
     }
     const now = performance.now()
-    if (!overlayEventClock || overlayEventClock.id !== event.id || overlayEventClock.ageMs !== event.ageMs) {
-      overlayEventClock = { id: event.id, ageMs: event.ageMs, observedAt: now }
+    let clock = overlayAnimationClocks[key]
+    if (!clock || clock.id !== animation.id || clock.ageMs !== animation.ageMs) {
+      clock = { id: animation.id, ageMs: animation.ageMs, observedAt: now }
+      overlayAnimationClocks[key] = clock
     }
-    const elapsed = overlayEventClock.ageMs + (now - overlayEventClock.observedAt)
-    return elapsed < event.durationMs ? elapsed : null
+    const elapsed = clock.ageMs + (now - clock.observedAt)
+    return elapsed < animation.durationMs ? elapsed : null
+  }
+
+  function overlayAnimationState(elapsedMs, durationMs) {
+    const p = Math.min(1, Math.max(0, elapsedMs / Math.max(1, durationMs)))
+    if (p < 0.14) {
+      const t = p / 0.14
+      const eased = 1 - Math.pow(1 - t, 3)
+      return {
+        alpha: Math.min(1, t * 1.5),
+        translateY: (1 - eased) * 12,
+        scale: 0.82 + 0.24 * eased
+      }
+    } else if (p < 0.22) {
+      const t = (p - 0.14) / 0.08
+      const eased = 1 - Math.pow(1 - t, 3)
+      return { alpha: 1, translateY: 0, scale: 1.06 - 0.06 * eased }
+    } else if (p < 0.82) {
+      return { alpha: 1, translateY: 0, scale: 1 }
+    } else {
+      const t = (p - 0.82) / 0.18
+      const eased = 1 - Math.pow(1 - t, 3)
+      return {
+        alpha: 1 - t,
+        translateY: -10 * eased,
+        scale: 1 - 0.04 * t
+      }
+    }
   }
 
   function roundedRectPath(ctx, x, y, width, height, radius) {
@@ -263,35 +304,7 @@
 
   function drawOverlayEvent(ctx, barX, barWidth, barTop, barHeight, event, elapsedMs) {
     const fontFamily = 'Inter, system-ui, -apple-system, "Segoe UI", sans-serif'
-    const durationMs = Math.max(1, event.durationMs || 2800)
-    const p = Math.min(1, Math.max(0, elapsedMs / durationMs))
-
-    let alpha
-    let translateY
-    let scale
-    if (p < 0.14) {
-      const t = p / 0.14
-      const eased = 1 - Math.pow(1 - t, 3)
-      alpha = Math.min(1, t * 1.5)
-      translateY = (1 - eased) * 12
-      scale = 0.82 + 0.24 * eased
-    } else if (p < 0.22) {
-      const t = (p - 0.14) / 0.08
-      const eased = 1 - Math.pow(1 - t, 3)
-      alpha = 1
-      translateY = 0
-      scale = 1.06 - 0.06 * eased
-    } else if (p < 0.82) {
-      alpha = 1
-      translateY = 0
-      scale = 1
-    } else {
-      const t = (p - 0.82) / 0.18
-      const eased = 1 - Math.pow(1 - t, 3)
-      alpha = 1 - t
-      translateY = -10 * eased
-      scale = 1 - 0.04 * t
-    }
+    const { alpha, translateY, scale } = overlayAnimationState(elapsedMs, event.durationMs || 2800)
     if (alpha <= 0.001) return
 
     const fontSize = Math.max(11, Math.round(barHeight * 0.27))
@@ -396,7 +409,37 @@
     ctx.restore()
   }
 
-  function drawScoreOverlay(ctx, width, height, data, eventElapsedMs = null) {
+  function drawBreakBadge(ctx, barX, barWidth, barTop, barHeight, breakScore, elapsedMs, durationMs) {
+    const fontFamily = 'Inter, system-ui, -apple-system, "Segoe UI", sans-serif'
+    const { alpha, translateY, scale } = overlayAnimationState(elapsedMs, durationMs || 4500)
+    if (alpha <= 0.001) return
+
+    const fontPx = Math.max(10, Math.round(barHeight * 0.27))
+    ctx.save()
+    ctx.font = `900 ${fontPx}px ${fontFamily}`
+    const label = `BREAK ${breakScore}`
+    const padX = Math.round(fontPx * 0.8)
+    const badgeWidth = Math.ceil(ctx.measureText(label).width) + padX * 2
+    const badgeHeight = Math.round(fontPx * 1.75)
+    const gap = Math.max(3, Math.round(barHeight * 0.16))
+    const centerX = barX + barWidth / 2
+    const centerY = barTop - gap - badgeHeight / 2
+
+    ctx.globalAlpha = alpha
+    ctx.translate(centerX, centerY + translateY)
+    ctx.scale(scale, scale)
+
+    roundedRectPath(ctx, -badgeWidth / 2, -badgeHeight / 2, badgeWidth, badgeHeight, Math.round(badgeHeight * 0.22))
+    ctx.fillStyle = "#facc15"
+    ctx.fill()
+    ctx.fillStyle = "#030712"
+    ctx.textAlign = "center"
+    ctx.textBaseline = "middle"
+    ctx.fillText(label, 0, 1)
+    ctx.restore()
+  }
+
+  function drawScoreOverlay(ctx, width, height, data, eventElapsedMs = null, breakElapsedMs = null) {
     const fontFamily = 'Inter, system-ui, -apple-system, "Segoe UI", sans-serif'
     const barWidth = Math.round(width * 0.66)
     const barHeight = Math.max(28, Math.round(barWidth * 0.0892))
@@ -407,23 +450,8 @@
     const midY = y + barHeight / 2 + 1
 
     const breakScore = data.activePlayerId ? data.breakScore : 0
-    if (breakScore > 0) {
-      const fontPx = Math.max(10, Math.round(barHeight * 0.27))
-      ctx.font = `900 ${fontPx}px ${fontFamily}`
-      const label = `BREAK ${breakScore}`
-      const padX = Math.round(fontPx * 0.8)
-      const badgeWidth = Math.ceil(ctx.measureText(label).width) + padX * 2
-      const badgeHeight = Math.round(fontPx * 1.75)
-      const gap = Math.max(3, Math.round(barHeight * 0.16))
-      const badgeX = Math.round((width - badgeWidth) / 2)
-      const badgeY = y - gap - badgeHeight
-      roundedRectPath(ctx, badgeX, badgeY, badgeWidth, badgeHeight, Math.round(badgeHeight * 0.22))
-      ctx.fillStyle = "#facc15"
-      ctx.fill()
-      ctx.fillStyle = "#030712"
-      ctx.textAlign = "center"
-      ctx.textBaseline = "middle"
-      ctx.fillText(label, width / 2, badgeY + badgeHeight / 2 + 1)
+    if (breakScore > 0 && breakElapsedMs !== null && data.breakAnimation) {
+      drawBreakBadge(ctx, x, barWidth, y, barHeight, breakScore, breakElapsedMs, data.breakAnimation.durationMs)
     }
 
     roundedRectPath(ctx, x, y, barWidth, barHeight, radius)
@@ -534,8 +562,9 @@
 
     const data = overlayDataFromDom()
     if (data) {
-      const eventElapsedMs = overlayEventElapsedMs(data.event)
-      drawScoreOverlay(ctx, canvas.width, canvas.height, data, eventElapsedMs)
+      const eventElapsedMs = overlayAnimationElapsedMs("event", data.event)
+      const breakElapsedMs = overlayAnimationElapsedMs("break", data.breakAnimation)
+      drawScoreOverlay(ctx, canvas.width, canvas.height, data, eventElapsedMs, breakElapsedMs)
     }
 
     state.rafId = requestAnimationFrame(drawRecordingFrame)

@@ -1,5 +1,27 @@
 module StreamOverlayHelper
   OVERLAY_EVENT_DURATION_MS = 2800
+  OVERLAY_BREAK_DURATION_MS = 4500
+
+  # Returns the active break if it was updated recently enough to show over the score bug.
+  def overlay_break_details(frame)
+    return nil unless frame&.in_progress?
+
+    visit = frame.current_visit
+    return nil unless visit&.active?
+
+    last_pot = visit.shots.where(result: :potted).order(:sequence).last
+    return nil unless last_pot
+
+    age_ms = ((Time.current - last_pot.created_at) * 1000).round
+    return nil if age_ms >= OVERLAY_BREAK_DURATION_MS
+
+    {
+      id: "break-#{last_pot.id}",
+      score: visit.break_score,
+      age_ms: [ age_ms, 0 ].max,
+      duration_ms: OVERLAY_BREAK_DURATION_MS
+    }
+  end
 
   # Returns the latest match action if it is recent enough to animate over the score bug.
   def overlay_event_details(frame, match)

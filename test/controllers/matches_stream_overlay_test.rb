@@ -32,7 +32,8 @@ class MatchesStreamOverlayTest < ActionDispatch::IntegrationTest
     assert_select "#stream-video-wrap #stream-overlay-content" do
       assert_select "[data-overlay-frames='#{@alice.id}']", text: "1"
       assert_select "[data-overlay-player='#{@alice.id}'] [data-overlay-points]", text: "8"
-      assert_select "[data-overlay-break][data-overlay-break-player='#{@alice.id}']", text: "Break 8"
+      assert_select "[data-overlay-break][data-overlay-break-player='#{@alice.id}'][data-overlay-animation-duration-ms='4500']",
+                    text: "Break 8"
 
       assert_select "[data-overlay-frames='#{@bob.id}']", text: "0"
       assert_select "[data-overlay-player='#{@bob.id}'] [data-overlay-points]", text: "0"
@@ -89,6 +90,17 @@ class MatchesStreamOverlayTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_select "[data-overlay-event]", count: 0
+    assert_select "[data-overlay-break]", count: 0
+  end
+
+  test "break badge stays visible longer than the action event" do
+    @frame.visits.first.shots.update_all(created_at: 3.5.seconds.ago, updated_at: 3.5.seconds.ago)
+
+    get watch_match_path(@match)
+
+    assert_response :success
+    assert_select "[data-overlay-event]", count: 0
+    assert_select "[data-overlay-break]", text: "Break 8"
   end
 
   test "stream preview includes the same score overlay" do

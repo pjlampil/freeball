@@ -13,6 +13,7 @@
 <% p2_score = overlay_frame ? overlay_frame.player2_score : 0 %>
 <% p1_at_table = current_player == player1 %>
 <% p2_at_table = current_player == player2 %>
+<% overlay_break = overlay_break_details(overlay_frame) %>
 <% overlay_event = overlay_event_details(overlay_frame, match) %>
 
 <div class="relative flex flex-col items-center gap-1.5"
@@ -27,9 +28,15 @@
      data-player2-frames="<%= p2_frames %>"
      data-active-player-id="<%= current_player&.id %>"
      data-break="<%= break_score %>">
-  <% if active_visit && break_score > 0 %>
-    <span class="rounded bg-yellow-400 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-gray-950 shadow-lg whitespace-nowrap"
-          data-overlay-break data-overlay-break-player="<%= current_player.id %>">Break <%= break_score %></span>
+  <% if overlay_break %>
+    <span class="rounded bg-yellow-400 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-gray-950 opacity-0 shadow-lg whitespace-nowrap"
+          data-controller="overlay-event"
+          data-overlay-break
+          data-overlay-break-player="<%= current_player.id %>"
+          data-overlay-break-id="<%= overlay_break[:id] %>"
+          data-overlay-animation-age-ms="<%= overlay_break[:age_ms] %>"
+          data-overlay-animation-duration-ms="<%= overlay_break[:duration_ms] %>"
+          data-overlay-animation-name="overlay-event-pop">Break <%= overlay_break[:score] %></span>
   <% end %>
 
   <div class="relative w-full">
@@ -40,8 +47,9 @@
            data-overlay-event-id="<%= overlay_event[:id] %>"
            data-overlay-event-type="<%= overlay_event[:type] %>"
            data-overlay-event-side="<%= overlay_event[:side] %>"
-           data-overlay-event-age-ms="<%= overlay_event[:age_ms] %>"
-           data-overlay-event-duration-ms="<%= overlay_event[:duration_ms] %>"
+           data-overlay-animation-age-ms="<%= overlay_event[:age_ms] %>"
+           data-overlay-animation-duration-ms="<%= overlay_event[:duration_ms] %>"
+           data-overlay-animation-name="overlay-event-pop"
            data-overlay-event-player-name="<%= overlay_event[:player_name] %>"
            data-overlay-event-ball="<%= overlay_event[:ball] %>"
            data-overlay-event-ball-label="<%= overlay_event[:ball_label] %>"
@@ -50,7 +58,8 @@
            data-overlay-event-foul-value="<%= overlay_event[:foul_value] %>"
            data-overlay-event-opponent-name="<%= overlay_event[:opponent_name] %>">
         <div class="flex items-center gap-1.5 rounded-full border bg-gray-950/90 px-2.5 py-1 text-[11px] font-bold text-white opacity-0 shadow-xl backdrop-blur-md <%= overlay_event[:type] == 'foul' ? 'border-red-400/50' : 'border-white/20' %>"
-             data-overlay-event-pill>
+             data-overlay-event-pill
+             data-overlay-animation-target>
           <% case overlay_event[:type] %>
           <% when "pot" %>
             <span class="h-2.5 w-2.5 shrink-0 rounded-full shadow"
