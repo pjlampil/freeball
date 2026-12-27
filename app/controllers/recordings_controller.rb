@@ -4,7 +4,6 @@ class RecordingsController < ApplicationController
 
   skip_before_action :authenticate_user!, only: [ :playback ]
   before_action :set_match
-  before_action :require_stream_participant!, except: [ :playback ]
   before_action :set_recording, only: [ :upload_part, :complete, :abort, :playback ]
 
   def create
@@ -136,14 +135,5 @@ class RecordingsController < ApplicationController
 
   def set_recording
     @recording = @match.recordings.find(params[:id])
-  end
-
-  def require_stream_participant!
-    return if @match.player1 == current_user || @match.player2 == current_user
-
-    respond_to do |format|
-      format.json { render json: { error: "Not authorized" }, status: :forbidden }
-      format.html { redirect_to @match, alert: "Not authorized." }
-    end
   end
 end

@@ -128,12 +128,21 @@ class RecordingsTest < ActionDispatch::IntegrationTest
     assert_redirected_to "https://r2.example.test/video.webm"
   end
 
-  test "non-participants cannot start recordings" do
+  test "any signed-in user can start a recording, matching stream access" do
     sign_in @charlie
 
     post match_recordings_path(@match), params: { content_type: "video/webm" }, as: :json
 
-    assert_response :forbidden
+    assert_response :created
+    assert_equal 1, @match.recordings.count
+  end
+
+  test "guests cannot start recordings" do
+    sign_out @alice
+
+    post match_recordings_path(@match), params: { content_type: "video/webm" }, as: :json
+
+    assert_response :unauthorized
     assert_equal 0, @match.recordings.count
   end
 
