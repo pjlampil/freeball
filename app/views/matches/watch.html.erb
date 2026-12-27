@@ -139,10 +139,12 @@
 
     async function connectToStream(sdp, sub) {
       pc?.close()
-      pc = new RTCPeerConnection(ICE)
-      const queuedCandidates = pendingCandidates
+      const connection = new RTCPeerConnection(ICE)
+      pc = connection
+      const queuedBeforeOffer = pendingCandidates
       pendingCandidates = []
-      pc.ontrack = e => {
+      connection.ontrack = e => {
+        if (pc !== connection) return
         const v = document.getElementById("stream-video")
         if (v) {
           v.srcObject = e.streams[0]
@@ -150,15 +152,19 @@
           v.play().catch(() => {})
         }
       }
-      pc.onicecandidate = e => {
+      connection.onicecandidate = e => {
         if (e.candidate) sub.perform("signal", { type: "ice", to: streamerId, from: viewerId, candidate: e.candidate.toJSON() })
       }
-      await pc.setRemoteDescription(new RTCSessionDescription(sdp))
+      await connection.setRemoteDescription(new RTCSessionDescription(sdp))
+      // Candidates can also arrive while setRemoteDescription is awaiting; flush both batches.
+      const queuedCandidates = queuedBeforeOffer.concat(pendingCandidates)
+      pendingCandidates = []
       for (const candidate of queuedCandidates) {
-        await pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {})
+        await connection.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {})
       }
-      const answer = await pc.createAnswer()
-      await pc.setLocalDescription(answer)
+      if (pc !== connection) return
+      const answer = await connection.createAnswer()
+      await connection.setLocalDescription(answer)
       sub.perform("signal", { type: "answer", to: streamerId, from: viewerId, sdp: { type: answer.type, sdp: answer.sdp } })
     }
 
