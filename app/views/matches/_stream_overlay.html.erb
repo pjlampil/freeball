@@ -27,68 +27,71 @@
      data-player2-frames="<%= p2_frames %>"
      data-active-player-id="<%= current_player&.id %>"
      data-break="<%= break_score %>">
-  <% if overlay_event %>
-    <div class="pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 -translate-x-1/2 whitespace-nowrap"
-         data-controller="overlay-event"
-         data-overlay-event
-         data-overlay-event-id="<%= overlay_event[:id] %>"
-         data-overlay-event-type="<%= overlay_event[:type] %>"
-         data-overlay-event-age-ms="<%= overlay_event[:age_ms] %>"
-         data-overlay-event-duration-ms="<%= overlay_event[:duration_ms] %>"
-         data-overlay-event-player-name="<%= overlay_event[:player_name] %>"
-         data-overlay-event-ball="<%= overlay_event[:ball] %>"
-         data-overlay-event-ball-label="<%= overlay_event[:ball_label] %>"
-         data-overlay-event-color="<%= overlay_event[:ball] ? ball_hex_color(overlay_event[:ball]) : '' %>"
-         data-overlay-event-points="<%= overlay_event[:points] %>"
-         data-overlay-event-foul-value="<%= overlay_event[:foul_value] %>"
-         data-overlay-event-opponent-name="<%= overlay_event[:opponent_name] %>">
-      <div class="flex items-center gap-1.5 rounded-full border bg-gray-950/90 px-2.5 py-1 text-[11px] font-bold text-white opacity-0 shadow-xl backdrop-blur-md <%= overlay_event[:type] == 'foul' ? 'border-red-400/50' : 'border-white/20' %>"
-           data-overlay-event-pill>
-        <% case overlay_event[:type] %>
-        <% when "pot" %>
-          <span class="h-2.5 w-2.5 shrink-0 rounded-full shadow"
-                style="background: <%= ball_gradient(overlay_event[:ball]) %>"></span>
-          <span><%= overlay_event[:message] %></span>
-          <span class="font-black text-green-400">+<%= overlay_event[:points] %></span>
-        <% when "foul" %>
-          <span class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-red-500 text-[9px] font-black leading-none text-white">!</span>
-          <span><%= overlay_event[:message] %></span>
-          <span class="font-black text-red-300"><%= overlay_event[:foul_value] %> to <%= overlay_event[:opponent_name] %></span>
-        <% else %>
-          <span class="h-2.5 w-2.5 shrink-0 rounded-full bg-gray-500"></span>
-          <span><%= overlay_event[:message] %></span>
-        <% end %>
-      </div>
-    </div>
-  <% end %>
-
   <% if active_visit && break_score > 0 %>
     <span class="rounded bg-yellow-400 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-gray-950 shadow-lg whitespace-nowrap"
           data-overlay-break data-overlay-break-player="<%= current_player.id %>">Break <%= break_score %></span>
   <% end %>
 
-  <div class="w-full overflow-hidden rounded-lg border border-white/15 bg-gray-950/85 text-white shadow-xl backdrop-blur-md">
-    <div class="flex h-9 items-stretch">
-      <div data-overlay-player="<%= player1.id %>"
-           class="flex min-w-0 flex-1 items-center gap-1.5 pl-2.5 pr-2 <%= p1_at_table ? 'bg-green-500/15' : '' %>">
-        <span class="h-2 w-2 shrink-0 rounded-full <%= p1_at_table ? 'bg-green-400' : 'bg-white/10' %>"></span>
-        <span class="min-w-0 flex-1 truncate text-sm font-bold"><%= player1.name %></span>
-        <span class="shrink-0 text-xl font-black leading-none tabular-nums" data-overlay-points><%= p1_score %></span>
+  <div class="relative w-full">
+    <% if overlay_event %>
+      <div class="pointer-events-none absolute bottom-full z-20 mb-1.5 whitespace-nowrap <%= overlay_event[:side] == 'right' ? 'right-0' : 'left-0' %>"
+           data-controller="overlay-event"
+           data-overlay-event
+           data-overlay-event-id="<%= overlay_event[:id] %>"
+           data-overlay-event-type="<%= overlay_event[:type] %>"
+           data-overlay-event-side="<%= overlay_event[:side] %>"
+           data-overlay-event-age-ms="<%= overlay_event[:age_ms] %>"
+           data-overlay-event-duration-ms="<%= overlay_event[:duration_ms] %>"
+           data-overlay-event-player-name="<%= overlay_event[:player_name] %>"
+           data-overlay-event-ball="<%= overlay_event[:ball] %>"
+           data-overlay-event-ball-label="<%= overlay_event[:ball_label] %>"
+           data-overlay-event-color="<%= overlay_event[:ball] ? ball_hex_color(overlay_event[:ball]) : '' %>"
+           data-overlay-event-points="<%= overlay_event[:points] %>"
+           data-overlay-event-foul-value="<%= overlay_event[:foul_value] %>"
+           data-overlay-event-opponent-name="<%= overlay_event[:opponent_name] %>">
+        <div class="flex items-center gap-1.5 rounded-full border bg-gray-950/90 px-2.5 py-1 text-[11px] font-bold text-white opacity-0 shadow-xl backdrop-blur-md <%= overlay_event[:type] == 'foul' ? 'border-red-400/50' : 'border-white/20' %>"
+             data-overlay-event-pill>
+          <% case overlay_event[:type] %>
+          <% when "pot" %>
+            <span class="h-2.5 w-2.5 shrink-0 rounded-full shadow"
+                  style="background: <%= ball_gradient(overlay_event[:ball]) %>"></span>
+            <span><%= overlay_event[:message] %></span>
+            <span class="font-black text-green-400">+<%= overlay_event[:points] %></span>
+          <% when "foul" %>
+            <span class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-red-500 text-[9px] font-black leading-none text-white">!</span>
+            <span><%= overlay_event[:message] %></span>
+            <span class="font-black text-red-300"><%= overlay_event[:foul_value] %> to <%= overlay_event[:opponent_name] %></span>
+          <% else %>
+            <span class="h-2.5 w-2.5 shrink-0 rounded-full bg-gray-500"></span>
+            <span><%= overlay_event[:message] %></span>
+          <% end %>
+        </div>
       </div>
+    <% end %>
 
-      <div class="flex shrink-0 items-center border-x border-white/10 bg-white/[0.04] px-3">
-        <span class="flex items-center gap-1.5 text-sm font-bold tabular-nums">
-          <span data-overlay-frames="<%= player1.id %>"><%= p1_frames %></span>
-          <span class="text-gray-500">–</span>
-          <span data-overlay-frames="<%= player2.id %>"><%= p2_frames %></span>
-        </span>
-      </div>
+    <div class="w-full overflow-hidden rounded-lg border border-white/15 bg-gray-950/85 text-white shadow-xl backdrop-blur-md">
+      <div class="flex h-9 items-stretch">
+        <div data-overlay-player="<%= player1.id %>"
+             class="flex min-w-0 flex-1 items-center gap-1.5 pl-2.5 pr-2 <%= p1_at_table ? 'bg-green-500/15' : '' %>">
+          <span class="h-2 w-2 shrink-0 rounded-full <%= p1_at_table ? 'bg-green-400' : 'bg-white/10' %>"></span>
+          <span class="min-w-0 flex-1 truncate text-sm font-bold"><%= player1.name %></span>
+          <span class="shrink-0 text-xl font-black leading-none tabular-nums" data-overlay-points><%= p1_score %></span>
+        </div>
 
-      <div data-overlay-player="<%= player2.id %>"
-           class="flex min-w-0 flex-1 items-center justify-end gap-1.5 pl-2 pr-2.5 <%= p2_at_table ? 'bg-green-500/15' : '' %>">
-        <span class="shrink-0 text-xl font-black leading-none tabular-nums" data-overlay-points><%= p2_score %></span>
-        <span class="min-w-0 flex-1 truncate text-right text-sm font-bold"><%= player2.name %></span>
-        <span class="h-2 w-2 shrink-0 rounded-full <%= p2_at_table ? 'bg-green-400' : 'bg-white/10' %>"></span>
+        <div class="flex shrink-0 items-center border-x border-white/10 bg-white/[0.04] px-3">
+          <span class="flex items-center gap-1.5 text-sm font-bold tabular-nums">
+            <span data-overlay-frames="<%= player1.id %>"><%= p1_frames %></span>
+            <span class="text-gray-500">–</span>
+            <span data-overlay-frames="<%= player2.id %>"><%= p2_frames %></span>
+          </span>
+        </div>
+
+        <div data-overlay-player="<%= player2.id %>"
+             class="flex min-w-0 flex-1 items-center justify-end gap-1.5 pl-2 pr-2.5 <%= p2_at_table ? 'bg-green-500/15' : '' %>">
+          <span class="shrink-0 text-xl font-black leading-none tabular-nums" data-overlay-points><%= p2_score %></span>
+          <span class="min-w-0 flex-1 truncate text-right text-sm font-bold"><%= player2.name %></span>
+          <span class="h-2 w-2 shrink-0 rounded-full <%= p2_at_table ? 'bg-green-400' : 'bg-white/10' %>"></span>
+        </div>
       </div>
     </div>
   </div>

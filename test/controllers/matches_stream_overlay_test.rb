@@ -37,9 +37,23 @@ class MatchesStreamOverlayTest < ActionDispatch::IntegrationTest
       assert_select "[data-overlay-frames='#{@bob.id}']", text: "0"
       assert_select "[data-overlay-player='#{@bob.id}'] [data-overlay-points]", text: "0"
     end
-    assert_select "[data-overlay-event][data-overlay-event-type='pot']" do
-      assert_select "[data-overlay-event-pill]", text: /Alice pots Black/
+    assert_select "[data-overlay-event][data-overlay-event-type='pot'][data-overlay-event-side='left'].left-0" do
+      assert_select "[data-overlay-event-pill]", text: /Pots Black/
       assert_select "[data-overlay-event-pill]", text: /\+7/
+    end
+  end
+
+  test "overlay event aligns to the right edge for player 2" do
+    bob_visit = @frame.visits.create!(player: @bob, visit_number: 2)
+    bob_visit.shots.create!(ball: :pink, result: :potted, sequence: 1)
+    @frame.visits.first.shots.update_all(created_at: 1.minute.ago, updated_at: 1.minute.ago)
+
+    get watch_match_path(@match)
+
+    assert_response :success
+    assert_select "[data-overlay-event][data-overlay-event-type='pot'][data-overlay-event-side='right'].right-0" do
+      assert_select "[data-overlay-event-pill]", text: /Pots Pink/
+      assert_select "[data-overlay-event-pill]", text: /\+6/
     end
   end
 
@@ -51,7 +65,7 @@ class MatchesStreamOverlayTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_select "[data-overlay-event][data-overlay-event-type='foul']" do
-      assert_select "[data-overlay-event-pill]", text: /Foul — Alice/
+      assert_select "[data-overlay-event-pill]", text: /Foul/
       assert_select "[data-overlay-event-pill]", text: /4 to Bob/
     end
   end
@@ -65,7 +79,7 @@ class MatchesStreamOverlayTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_select "[data-overlay-event][data-overlay-event-type='miss'] [data-overlay-event-pill]",
-                  text: /Alice misses/
+                  text: /Miss/
   end
 
   test "overlay event disappears once it is old" do

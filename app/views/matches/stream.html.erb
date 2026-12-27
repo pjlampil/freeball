@@ -156,6 +156,7 @@
       event = {
         id: ev.overlayEventId || "",
         type: ev.overlayEventType || "",
+        side: ev.overlayEventSide || "left",
         ageMs: parseInt(ev.overlayEventAgeMs || "0", 10),
         durationMs: parseInt(ev.overlayEventDurationMs || "2800", 10),
         playerName: ev.overlayEventPlayerName || "",
@@ -260,7 +261,7 @@
     return `rgba(${r}, ${g}, ${b}, ${alpha})`
   }
 
-  function drawOverlayEvent(ctx, width, stackTop, barHeight, event, elapsedMs) {
+  function drawOverlayEvent(ctx, barX, barWidth, barTop, barHeight, event, elapsedMs) {
     const fontFamily = 'Inter, system-ui, -apple-system, "Segoe UI", sans-serif'
     const durationMs = Math.max(1, event.durationMs || 2800)
     const p = Math.min(1, Math.max(0, elapsedMs / durationMs))
@@ -302,43 +303,42 @@
     const mainFont = `800 ${fontSize}px ${fontFamily}`
     const pointsFont = `900 ${fontSize}px ${fontFamily}`
 
-    let message = event.type === "pot"
-      ? `${event.playerName} pots ${event.ballLabel}`
-      : event.type === "foul"
-        ? `Foul — ${event.playerName}`
-        : event.playerName
+    let message = "Miss"
     let suffix = ""
     let suffixColor = "#4ade80"
     let accent = event.color || "#94a3b8"
 
     if (event.type === "pot") {
+      message = `Pots ${event.ballLabel}`
       suffix = `+${event.points}`
     } else if (event.type === "foul") {
+      message = "Foul"
       suffix = `${event.foulValue} to ${event.opponentName}`
       suffixColor = "#fca5a5"
       accent = "#ef4444"
-    } else if (event.type === "miss") {
-      message = `${event.playerName} misses`
-      accent = "#94a3b8"
     } else if (event.type === "conceded") {
-      message = `${event.playerName} concedes`
+      message = "Concedes"
       accent = "#94a3b8"
     }
 
     ctx.save()
     ctx.font = pointsFont
-    const suffixWidth = suffix ? ctx.measureText(suffix).width : 0
+    const maxSuffixWidth = Math.max(30, barWidth * 0.4)
+    const displaySuffix = suffix ? fittedText(ctx, suffix, maxSuffixWidth) : ""
+    const suffixWidth = displaySuffix ? ctx.measureText(displaySuffix).width : 0
     ctx.font = mainFont
-    const maxPillWidth = Math.round(width * 0.9)
-    const fixedWidth = padX * 2 + iconSize + gap + (suffix ? smallGap + suffixWidth : 0)
+    const maxPillWidth = barWidth
+    const fixedWidth = padX * 2 + iconSize + gap + (displaySuffix ? smallGap + suffixWidth : 0)
     const displayMessage = fittedText(ctx, message, Math.max(40, maxPillWidth - fixedWidth))
     const messageWidth = ctx.measureText(displayMessage).width
     const pillWidth = Math.ceil(fixedWidth + messageWidth)
     const eventGap = Math.max(4, Math.round(barHeight * 0.16))
-    const centerY = stackTop - eventGap - eventHeight / 2
+    const centerY = barTop - eventGap - eventHeight / 2
+    const pillLeft = event.side === "right" ? barX + barWidth - pillWidth : barX
+    const centerX = pillLeft + pillWidth / 2
 
     ctx.globalAlpha = alpha
-    ctx.translate(width / 2, centerY + translateY)
+    ctx.translate(centerX, centerY + translateY)
     ctx.scale(scale, scale)
 
     const x0 = -pillWidth / 2
@@ -386,11 +386,11 @@
     ctx.textBaseline = "middle"
     ctx.fillText(displayMessage, x0 + padX + iconSize + gap, 1)
 
-    if (suffix) {
+    if (displaySuffix) {
       ctx.font = pointsFont
       ctx.fillStyle = suffixColor
       ctx.textAlign = "right"
-      ctx.fillText(suffix, x0 + pillWidth - padX, 1)
+      ctx.fillText(displaySuffix, x0 + pillWidth - padX, 1)
     }
 
     ctx.restore()
@@ -405,7 +405,6 @@
     const y = height - bottomMargin - barHeight
     const radius = Math.round(barHeight * 0.22)
     const midY = y + barHeight / 2 + 1
-    let stackTop = y
 
     const breakScore = data.activePlayerId ? data.breakScore : 0
     if (breakScore > 0) {
@@ -425,7 +424,6 @@
       ctx.textAlign = "center"
       ctx.textBaseline = "middle"
       ctx.fillText(label, width / 2, badgeY + badgeHeight / 2 + 1)
-      stackTop = badgeY
     }
 
     roundedRectPath(ctx, x, y, barWidth, barHeight, radius)
@@ -515,7 +513,7 @@
     ctx.fillText(`${data.player1Frames} – ${data.player2Frames}`, centerX + centerWidth / 2, midY)
 
     if (data.event && eventElapsedMs !== null) {
-      drawOverlayEvent(ctx, width, stackTop, barHeight, data.event, eventElapsedMs)
+      drawOverlayEvent(ctx, x, barWidth, y, barHeight, data.event, eventElapsedMs)
     }
   }
 
