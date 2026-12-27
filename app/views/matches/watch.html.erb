@@ -1,8 +1,12 @@
 <% content_for :title, "#{@match.player1.name} vs #{@match.player2.name}" %>
 
 <div id="stream-video-wrap" class="relative mb-4 hidden">
-  <video id="stream-video" autoplay playsinline
+  <video id="stream-video" autoplay muted playsinline
          class="w-full aspect-video bg-black object-cover rounded-2xl"></video>
+  <button id="stream-unmute-btn" type="button"
+          class="absolute top-2 right-2 z-10 bg-black/60 hover:bg-black/80 text-white text-xs font-semibold px-3 py-1.5 rounded-full transition-colors">
+    🔇 Tap to unmute
+  </button>
   <div id="stream-overlay" class="pointer-events-none select-none absolute inset-x-2 bottom-2 sm:inset-x-auto sm:bottom-3 sm:left-1/2 sm:w-2/3 sm:max-w-2xl sm:-translate-x-1/2">
     <div id="stream-overlay-content">
       <%= render "matches/stream_overlay", match: @match, frame: @current_frame %>
@@ -108,6 +112,18 @@
     let streamerId = null
     let pendingCandidates = []
 
+    const unmuteBtn = document.getElementById("stream-unmute-btn")
+    unmuteBtn?.addEventListener("click", () => {
+      const v = document.getElementById("stream-video")
+      if (!v) return
+      v.muted = false
+      v.play().then(() => {
+        unmuteBtn.classList.add("hidden")
+      }).catch(() => {
+        v.muted = true
+      })
+    })
+
     const streamSub = consumer.subscriptions.create(
       { channel: "StreamChannel", match_id: <%= @match.id %> },
       {
@@ -132,6 +148,7 @@
             const v = document.getElementById("stream-video")
             if (v) v.srcObject = null
             document.getElementById("stream-video-wrap")?.classList.add("hidden")
+            document.getElementById("stream-unmute-btn")?.classList.remove("hidden")
           }
         }
       }
@@ -147,8 +164,10 @@
         if (pc !== connection) return
         const v = document.getElementById("stream-video")
         if (v) {
+          v.muted = true
           v.srcObject = e.streams[0]
           document.getElementById("stream-video-wrap")?.classList.remove("hidden")
+          document.getElementById("stream-unmute-btn")?.classList.remove("hidden")
           v.play().catch(() => {})
         }
       }
