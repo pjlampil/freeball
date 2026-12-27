@@ -48,9 +48,32 @@
   let localStream = null
   let streaming = false
   let recordingState = null
+  let wakeLock = null
   const overlayAnimationClocks = {}
   const peers = {} // viewerId -> RTCPeerConnection
   const pendingCandidates = new Map() // viewerId -> ICE candidates received before the answer was applied
+
+  // Mobile browsers suspend the camera and JS timers once the screen auto-locks,
+  // which silently freezes both the outgoing WebRTC video and the recording canvas.
+  async function requestWakeLock() {
+    if (!("wakeLock" in navigator)) return
+    try {
+      wakeLock = await navigator.wakeLock.request("screen")
+      wakeLock.addEventListener("release", () => { wakeLock = null })
+    } catch {
+      wakeLock = null
+    }
+  }
+
+  function releaseWakeLock() {
+    const lock = wakeLock
+    wakeLock = null
+    lock?.release().catch(() => {})
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (streaming && document.visibilityState === "visible" && !wakeLock) requestWakeLock()
+  })
 
   if (!window.isSecureContext) {
     document.getElementById("stream-status").textContent = "⚠️ Needs HTTPS — check the URL"
@@ -731,11 +754,16 @@
       if (!event.data || event.data.size === 0) return
       state.pendingChunks.push(event.data)
       state.pendingSize += event.data.size
-      if (state.pendingSize >= PART_SIZE) {
+      // S3/R2 multipart uploads require every non-trailing part to be exactly
+      // the same size, so slice at the exact byte boundary rather than
+      // flushing whatever has accumulated once the threshold is crossed.
+      while (state.pendingSize >= PART_SIZE) {
         const blob = new Blob(state.pendingChunks, { type: mediaRecorder.mimeType })
-        state.pendingChunks = []
-        state.pendingSize = 0
-        queuePartUpload(state, blob)
+        const partBlob = blob.slice(0, PART_SIZE)
+        const remainder = blob.slice(PART_SIZE)
+        state.pendingChunks = remainder.size > 0 ? [ remainder ] : []
+        state.pendingSize = remainder.size
+        queuePartUpload(state, partBlob)
       }
     })
     mediaRecorder.addEventListener("stop", () => {
@@ -770,6 +798,7 @@
     }
     if (streaming) {
       streaming = false
+      releaseWakeLock()
       stopRecording()
       document.getElementById("record-to-cloud").disabled = false
       localStream.getTracks().forEach(t => t.stop())
@@ -790,6 +819,7 @@
         preview.srcObject = localStream
         await preview.play().catch(() => {})
         streaming = true
+        requestWakeLock()
         sub.perform("signal", { type: "stream_started", streamer_id: streamerId })
         document.getElementById("stream-btn").textContent = "Stop streaming"
         document.getElementById("stream-btn").classList.replace("bg-red-700", "bg-gray-700")
