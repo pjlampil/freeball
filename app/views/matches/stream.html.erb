@@ -36,6 +36,7 @@
   </p>
 </div>
 
+<script src="/assets/nosleep.min.js"></script>
 <script type="module">
   const matchId = <%= @match.id %>
   const streamerId = "s-" + Math.random().toString(36).slice(2)
@@ -49,30 +50,65 @@
   let streaming = false
   let recordingState = null
   let wakeLock = null
+  let noSleep = null
+  let noSleepActive = false
+  let wakeLockActivating = false
   const overlayAnimationClocks = {}
   const peers = {} // viewerId -> RTCPeerConnection
   const pendingCandidates = new Map() // viewerId -> ICE candidates received before the answer was applied
 
   // Mobile browsers suspend the camera and JS timers once the screen auto-locks,
   // which silently freezes both the outgoing WebRTC video and the recording canvas.
+  function wakeLockActive() { return !!(wakeLock || noSleepActive) }
+
+  async function enableNoSleep() {
+    if (typeof NoSleep === "undefined") throw new Error("NoSleep unavailable")
+    if (!noSleep) noSleep = new NoSleep()
+    await noSleep.enable()
+    noSleepActive = true
+  }
+
+  function disableNoSleep() {
+    if (noSleep && noSleepActive) noSleep.disable()
+    noSleepActive = false
+  }
+
   async function requestWakeLock() {
-    if (!("wakeLock" in navigator)) return
+    if (wakeLockActivating || wakeLockActive()) return
+    wakeLockActivating = true
     try {
-      wakeLock = await navigator.wakeLock.request("screen")
-      wakeLock.addEventListener("release", () => { wakeLock = null })
+      if ("wakeLock" in navigator) {
+        try {
+          const lock = await navigator.wakeLock.request("screen")
+          if (!streaming) { lock.release().catch(() => {}); return }
+          wakeLock = lock
+          lock.addEventListener("release", () => {
+            if (wakeLock === lock) wakeLock = null
+            if (streaming && document.visibilityState === "visible") requestWakeLock()
+          })
+          return
+        } catch {
+          if (typeof NoSleep === "undefined") return
+        }
+      }
+      await enableNoSleep()
+      if (!streaming) disableNoSleep()
     } catch {
-      wakeLock = null
+      // Acquiring can be blocked until a user gesture; the next toggle/visibilitychange retries.
+    } finally {
+      wakeLockActivating = false
     }
   }
 
   function releaseWakeLock() {
+    disableNoSleep()
     const lock = wakeLock
     wakeLock = null
     lock?.release().catch(() => {})
   }
 
   document.addEventListener("visibilitychange", () => {
-    if (streaming && document.visibilityState === "visible" && !wakeLock) requestWakeLock()
+    if (streaming && document.visibilityState === "visible" && !wakeLockActive()) requestWakeLock()
   })
 
   if (!window.isSecureContext) {
