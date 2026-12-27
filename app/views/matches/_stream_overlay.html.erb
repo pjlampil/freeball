@@ -1,0 +1,48 @@
+<%# TV-style score bug layered over the webcam stream.
+    Kept outside #watch-content so live score refreshes never replace the video. %>
+<% player1 = match.player1 %>
+<% player2 = match.player2 %>
+<% overlay_frame = frame || match.frames.order(:frame_number).last %>
+<% current_visit = overlay_frame&.current_visit %>
+<% active_visit = overlay_frame&.in_progress? && current_visit&.active? %>
+<% current_player = active_visit ? current_visit.player : nil %>
+<% break_score = active_visit ? current_visit.break_score : 0 %>
+<% p1_frames = match.player1_frames %>
+<% p2_frames = match.player2_frames %>
+<% p1_score = overlay_frame ? overlay_frame.player1_score : 0 %>
+<% p2_score = overlay_frame ? overlay_frame.player2_score : 0 %>
+<% p1_at_table = current_player == player1 %>
+<% p2_at_table = current_player == player2 %>
+
+<div class="flex flex-col items-center gap-1.5">
+  <% if active_visit && break_score > 0 %>
+    <span class="rounded bg-yellow-400 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-gray-950 shadow-lg whitespace-nowrap"
+          data-overlay-break data-overlay-break-player="<%= current_player.id %>">Break <%= break_score %></span>
+  <% end %>
+
+  <div class="w-full overflow-hidden rounded-lg border border-white/15 bg-gray-950/85 text-white shadow-xl backdrop-blur-md">
+    <div class="flex h-9 items-stretch">
+      <div data-overlay-player="<%= player1.id %>"
+           class="flex min-w-0 flex-1 items-center gap-1.5 pl-2.5 pr-2 <%= p1_at_table ? 'bg-green-500/15' : '' %>">
+        <span class="h-2 w-2 shrink-0 rounded-full <%= p1_at_table ? 'bg-green-400' : 'bg-white/10' %>"></span>
+        <span class="min-w-0 flex-1 truncate text-sm font-bold"><%= player1.name %></span>
+        <span class="shrink-0 text-xl font-black leading-none tabular-nums" data-overlay-points><%= p1_score %></span>
+      </div>
+
+      <div class="flex shrink-0 items-center border-x border-white/10 bg-white/[0.04] px-3">
+        <span class="flex items-center gap-1.5 text-sm font-bold tabular-nums">
+          <span data-overlay-frames="<%= player1.id %>"><%= p1_frames %></span>
+          <span class="text-gray-500">–</span>
+          <span data-overlay-frames="<%= player2.id %>"><%= p2_frames %></span>
+        </span>
+      </div>
+
+      <div data-overlay-player="<%= player2.id %>"
+           class="flex min-w-0 flex-1 items-center justify-end gap-1.5 pl-2 pr-2.5 <%= p2_at_table ? 'bg-green-500/15' : '' %>">
+        <span class="shrink-0 text-xl font-black leading-none tabular-nums" data-overlay-points><%= p2_score %></span>
+        <span class="min-w-0 flex-1 truncate text-right text-sm font-bold"><%= player2.name %></span>
+        <span class="h-2 w-2 shrink-0 rounded-full <%= p2_at_table ? 'bg-green-400' : 'bg-white/10' %>"></span>
+      </div>
+    </div>
+  </div>
+</div>

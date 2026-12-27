@@ -7,9 +7,14 @@
     <span class="text-gray-500 text-sm"><%= @match.player1.name %> vs <%= @match.player2.name %></span>
   </div>
 
-  <div class="bg-gray-900 border border-gray-800 rounded-2xl overflow-hidden">
+  <div class="relative bg-gray-900 border border-gray-800 rounded-2xl overflow-hidden">
     <video id="preview" autoplay muted playsinline
            class="w-full aspect-video bg-black object-cover"></video>
+    <div id="stream-overlay" class="pointer-events-none select-none absolute inset-x-2 bottom-2 sm:inset-x-auto sm:bottom-3 sm:left-1/2 sm:w-2/3 sm:max-w-2xl sm:-translate-x-1/2">
+      <div id="stream-overlay-content">
+        <%= render "matches/stream_overlay", match: @match, frame: @current_frame %>
+      </div>
+    </div>
   </div>
 
   <div id="stream-status" class="text-center text-gray-500 text-sm">Camera off</div>
@@ -32,6 +37,7 @@
   let localStream = null
   let streaming = false
   const peers = {} // viewerId -> RTCPeerConnection
+  const pendingCandidates = new Map() // viewerId -> ICE candidates received before the answer was applied
 
   if (!window.isSecureContext) {
     document.getElementById("stream-status").textContent = "⚠️ Needs HTTPS — check the URL"
@@ -51,17 +57,57 @@
         if (data.type === "viewer_ready" && streaming) {
           offerViewer(data.viewer_id)
         } else if (data.type === "answer" && data.to === streamerId) {
-          peers[data.from]?.setRemoteDescription(new RTCSessionDescription(data.sdp))
+          handleAnswer(data.from, data.sdp).catch(() => {})
         } else if (data.type === "ice" && data.to === streamerId) {
-          peers[data.from]?.addIceCandidate(new RTCIceCandidate(data.candidate))
+          queueCandidate(data.from, data.candidate)
         }
       }
     }
   )
 
+  // Keep the score overlay on the preview in sync with scoring updates
+  consumer.subscriptions.create(
+    { channel: "MatchChannel", match_id: matchId },
+    {
+      received() {
+        fetch(window.location.href, { headers: { "Accept": "text/html" } })
+          .then(r => r.text())
+          .then(html => {
+            const doc = new DOMParser().parseFromString(html, "text/html")
+            const fresh = doc.getElementById("stream-overlay-content")
+            const el = document.getElementById("stream-overlay-content")
+            if (fresh && el) el.innerHTML = fresh.innerHTML
+          })
+      }
+    }
+  )
+
+  async function handleAnswer(viewerId, sdp) {
+    const pc = peers[viewerId]
+    if (!pc) return
+    await pc.setRemoteDescription(new RTCSessionDescription(sdp))
+    const queued = pendingCandidates.get(viewerId) || []
+    pendingCandidates.delete(viewerId)
+    for (const candidate of queued) {
+      await pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {})
+    }
+  }
+
+  function queueCandidate(viewerId, candidate) {
+    const pc = peers[viewerId]
+    if (!pc) return
+    if (pc.remoteDescription) {
+      pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {})
+    } else {
+      if (!pendingCandidates.has(viewerId)) pendingCandidates.set(viewerId, [])
+      pendingCandidates.get(viewerId).push(candidate)
+    }
+  }
+
   async function offerViewer(viewerId) {
     const pc = new RTCPeerConnection(ICE)
     peers[viewerId] = pc
+    pendingCandidates.delete(viewerId)
     localStream.getTracks().forEach(t => pc.addTrack(t, localStream))
     pc.onicecandidate = e => {
       if (e.candidate) sub.perform("signal", { type: "ice", to: viewerId, from: streamerId, candidate: e.candidate.toJSON() })
@@ -87,6 +133,7 @@
       document.getElementById("preview").srcObject = null
       Object.values(peers).forEach(pc => pc.close())
       Object.keys(peers).forEach(k => delete peers[k])
+      pendingCandidates.clear()
       sub.perform("signal", { type: "stream_ended" })
       document.getElementById("stream-btn").textContent = "Go live"
       document.getElementById("stream-btn").classList.replace("bg-gray-700", "bg-red-700")

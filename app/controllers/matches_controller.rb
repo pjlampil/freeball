@@ -30,6 +30,7 @@ class MatchesController < ApplicationController
   end
 
   def stream
+    @current_frame = @match.current_frame
   end
 
   def stats

@@ -1,8 +1,14 @@
 <% content_for :title, "#{@match.player1.name} vs #{@match.player2.name}" %>
 
-<video id="stream-video" autoplay playsinline
-       style="display:none"
-       class="w-full aspect-video bg-black object-cover rounded-2xl mb-4"></video>
+<div id="stream-video-wrap" class="relative mb-4 hidden">
+  <video id="stream-video" autoplay playsinline
+         class="w-full aspect-video bg-black object-cover rounded-2xl"></video>
+  <div id="stream-overlay" class="pointer-events-none select-none absolute inset-x-2 bottom-2 sm:inset-x-auto sm:bottom-3 sm:left-1/2 sm:w-2/3 sm:max-w-2xl sm:-translate-x-1/2">
+    <div id="stream-overlay-content">
+      <%= render "matches/stream_overlay", match: @match, frame: @current_frame %>
+    </div>
+  </div>
+</div>
 
 <div id="watch-content" class="space-y-6">
 
@@ -100,6 +106,7 @@
     const ICE = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] }
     let pc = null
     let streamerId = null
+    let pendingCandidates = []
 
     const streamSub = consumer.subscriptions.create(
       { channel: "StreamChannel", match_id: <%= @match.id %> },
@@ -115,11 +122,16 @@
             streamerId = data.from
             connectToStream(data.sdp, this)
           } else if (data.type === "ice" && data.to === viewerId) {
-            pc?.addIceCandidate(new RTCIceCandidate(data.candidate))
+            if (pc?.remoteDescription) {
+              pc.addIceCandidate(new RTCIceCandidate(data.candidate)).catch(() => {})
+            } else {
+              pendingCandidates.push(data.candidate)
+            }
           } else if (data.type === "stream_ended") {
-            pc?.close(); pc = null; streamerId = null
+            pc?.close(); pc = null; streamerId = null; pendingCandidates = []
             const v = document.getElementById("stream-video")
-            if (v) { v.srcObject = null; v.style.display = "none" }
+            if (v) v.srcObject = null
+            document.getElementById("stream-video-wrap")?.classList.add("hidden")
           }
         }
       }
@@ -128,14 +140,23 @@
     async function connectToStream(sdp, sub) {
       pc?.close()
       pc = new RTCPeerConnection(ICE)
+      const queuedCandidates = pendingCandidates
+      pendingCandidates = []
       pc.ontrack = e => {
         const v = document.getElementById("stream-video")
-        if (v) { v.srcObject = e.streams[0]; v.style.display = "block" }
+        if (v) {
+          v.srcObject = e.streams[0]
+          document.getElementById("stream-video-wrap")?.classList.remove("hidden")
+          v.play().catch(() => {})
+        }
       }
       pc.onicecandidate = e => {
         if (e.candidate) sub.perform("signal", { type: "ice", to: streamerId, from: viewerId, candidate: e.candidate.toJSON() })
       }
       await pc.setRemoteDescription(new RTCSessionDescription(sdp))
+      for (const candidate of queuedCandidates) {
+        await pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {})
+      }
       const answer = await pc.createAnswer()
       await pc.setLocalDescription(answer)
       sub.perform("signal", { type: "answer", to: streamerId, from: viewerId, sdp: { type: answer.type, sdp: answer.sdp } })
@@ -157,6 +178,9 @@
               const fresh = doc.getElementById("watch-content")
               const el = document.getElementById("watch-content")
               if (fresh && el) el.innerHTML = fresh.innerHTML
+              const freshOverlay = doc.getElementById("stream-overlay-content")
+              const overlay = document.getElementById("stream-overlay-content")
+              if (freshOverlay && overlay) overlay.innerHTML = freshOverlay.innerHTML
               if (data.frame_id) currentFrameId = data.frame_id
             })
         }
