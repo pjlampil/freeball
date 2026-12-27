@@ -91,7 +91,7 @@ class FramesUndoTest < ActionDispatch::IntegrationTest
 
     do_undo
 
-    assert_equal ["Alice:red"], shot_log
+    assert_equal [ "Alice:red" ], shot_log
     assert current_visit.active?
     assert_equal @alice, current_visit.player
   end
@@ -103,10 +103,10 @@ class FramesUndoTest < ActionDispatch::IntegrationTest
     pot(v1, :green)
 
     do_undo
-    assert_equal ["Alice:red", "Alice:yellow"], shot_log
+    assert_equal [ "Alice:red", "Alice:yellow" ], shot_log
 
     do_undo
-    assert_equal ["Alice:red"], shot_log
+    assert_equal [ "Alice:red" ], shot_log
 
     do_undo
     assert_equal [], shot_log
@@ -141,7 +141,7 @@ class FramesUndoTest < ActionDispatch::IntegrationTest
 
     do_undo
 
-    assert_equal ["Alice:red"], shot_log, "Undo should remove Bob's red, not Alice's"
+    assert_equal [ "Alice:red" ], shot_log, "Undo should remove Bob's red, not Alice's"
     assert_equal @bob, current_visit.player
     assert_equal 0, current_visit.shots.count
     assert current_visit.active?
@@ -160,7 +160,7 @@ class FramesUndoTest < ActionDispatch::IntegrationTest
 
     do_undo
 
-    assert_equal ["Alice:red", "Alice:yellow"], shot_log, "Undo should remove Bob's red, not Alice's yellow"
+    assert_equal [ "Alice:red", "Alice:yellow" ], shot_log, "Undo should remove Bob's red, not Alice's yellow"
     assert_equal @bob, current_visit.player
     assert_equal 0, current_visit.shots.count
   end
@@ -181,28 +181,28 @@ class FramesUndoTest < ActionDispatch::IntegrationTest
 
     # 1. Bob yellow
     do_undo
-    assert_equal ["Alice:red", "Alice:yellow", "Bob:red"], shot_log
+    assert_equal [ "Alice:red", "Alice:yellow", "Bob:red" ], shot_log
     assert_equal @bob, current_visit.player
     assert_equal 1, current_visit.shots.count
     assert current_visit.active?
 
     # 2. Bob red → Bob's visit still exists but is empty
     do_undo
-    assert_equal ["Alice:red", "Alice:yellow"], shot_log
+    assert_equal [ "Alice:red", "Alice:yellow" ], shot_log
     assert_equal @bob, current_visit.player
     assert_equal 0, current_visit.shots.count
     assert current_visit.active?
 
     # 3. Alice miss → Bob's empty visit destroyed, Alice's visit reopened
     do_undo
-    assert_equal ["Alice:red", "Alice:yellow"], shot_log
+    assert_equal [ "Alice:red", "Alice:yellow" ], shot_log
     assert_equal @alice, current_visit.player
     assert current_visit.active?
     assert_equal 1, @frame.visits.count
 
     # 4. Alice yellow
     do_undo
-    assert_equal ["Alice:red"], shot_log
+    assert_equal [ "Alice:red" ], shot_log
 
     # 5. Alice red
     do_undo
@@ -226,30 +226,30 @@ class FramesUndoTest < ActionDispatch::IntegrationTest
 
     # 1. Alice red (v3)
     do_undo
-    assert_equal ["Alice:red", "Bob:red", "Bob:yellow"], shot_log
+    assert_equal [ "Alice:red", "Bob:red", "Bob:yellow" ], shot_log
     assert_equal @alice, current_visit.player
     assert_equal 0, current_visit.shots.count
 
     # 2. Bob miss (v3 is empty → undo miss, v3 destroyed, v2 reopened)
     do_undo
-    assert_equal ["Alice:red", "Bob:red", "Bob:yellow"], shot_log
+    assert_equal [ "Alice:red", "Bob:red", "Bob:yellow" ], shot_log
     assert_equal @bob, current_visit.player
     assert current_visit.active?
     assert_equal 2, @frame.visits.count
 
     # 3. Bob yellow
     do_undo
-    assert_equal ["Alice:red", "Bob:red"], shot_log
+    assert_equal [ "Alice:red", "Bob:red" ], shot_log
 
     # 4. Bob red
     do_undo
-    assert_equal ["Alice:red"], shot_log
+    assert_equal [ "Alice:red" ], shot_log
     assert_equal @bob, current_visit.player
     assert_equal 0, current_visit.shots.count
 
     # 5. Alice miss (Bob's visit is empty → undo miss, v2 destroyed, v1 reopened)
     do_undo
-    assert_equal ["Alice:red"], shot_log
+    assert_equal [ "Alice:red" ], shot_log
     assert_equal @alice, current_visit.player
     assert current_visit.active?
     assert_equal 1, @frame.visits.count
@@ -267,44 +267,44 @@ class FramesUndoTest < ActionDispatch::IntegrationTest
     v3 = new_visit(@alice); pot(v3, :yellow); miss(v3)
     v4 = new_visit(@bob);   pot(v4, :yellow)
 
-    assert_equal ["Alice:red", "Bob:red", "Alice:yellow", "Bob:yellow"], shot_log
+    assert_equal [ "Alice:red", "Bob:red", "Alice:yellow", "Bob:yellow" ], shot_log
 
     # 1. Undo Bob yellow (v4 had 1 shot → removed, v4 is now empty/active)
     do_undo
-    assert_equal ["Alice:red", "Bob:red", "Alice:yellow"], shot_log
+    assert_equal [ "Alice:red", "Bob:red", "Alice:yellow" ], shot_log
     assert_equal @bob, current_visit.player
     assert_equal 0, current_visit.shots.count
 
     # 2. Undo Alice miss: v4 empty → undo v3's miss; v4 destroyed, v3 (Alice) reopened
     #    Shots unchanged — miss undo reopens the visit but removes no shots
     do_undo
-    assert_equal ["Alice:red", "Bob:red", "Alice:yellow"], shot_log
+    assert_equal [ "Alice:red", "Bob:red", "Alice:yellow" ], shot_log
     assert_equal @alice, current_visit.player
     assert current_visit.active?
     assert_equal 3, @frame.visits.count
 
     # 3. Undo Alice yellow (v3 still has the yellow shot)
     do_undo
-    assert_equal ["Alice:red", "Bob:red"], shot_log
+    assert_equal [ "Alice:red", "Bob:red" ], shot_log
     assert_equal @alice, current_visit.player
     assert_equal 0, current_visit.shots.count
 
     # 4. Undo Bob miss: v3 empty → undo v2's miss; v3 destroyed, v2 (Bob) reopened
     do_undo
-    assert_equal ["Alice:red", "Bob:red"], shot_log
+    assert_equal [ "Alice:red", "Bob:red" ], shot_log
     assert_equal @bob, current_visit.player
     assert current_visit.active?
     assert_equal 2, @frame.visits.count
 
     # 5. Undo Bob red
     do_undo
-    assert_equal ["Alice:red"], shot_log
+    assert_equal [ "Alice:red" ], shot_log
     assert_equal @bob, current_visit.player
     assert_equal 0, current_visit.shots.count
 
     # 6. Undo Alice miss: v2 empty → undo v1's miss; v2 destroyed, v1 (Alice) reopened
     do_undo
-    assert_equal ["Alice:red"], shot_log
+    assert_equal [ "Alice:red" ], shot_log
     assert_equal @alice, current_visit.player
     assert_equal 1, @frame.visits.count
 
@@ -339,7 +339,7 @@ class FramesUndoTest < ActionDispatch::IntegrationTest
     do_undo
 
     # Foul shot destroyed; only the earlier red remains; visit is reactivated
-    assert_equal ["Alice:red"], shot_log
+    assert_equal [ "Alice:red" ], shot_log
     assert_equal @alice, current_visit.player
     assert current_visit.active?
   end
@@ -362,7 +362,7 @@ class FramesUndoTest < ActionDispatch::IntegrationTest
 
     # Undo foul: foul shot destroyed, v2 destroyed, v1 reactivated; red remains
     do_undo
-    assert_equal ["Alice:red"], shot_log
+    assert_equal [ "Alice:red" ], shot_log
     assert_equal @alice, current_visit.player
     assert current_visit.active?
     assert_equal 1, @frame.visits.count
@@ -382,7 +382,7 @@ class FramesUndoTest < ActionDispatch::IntegrationTest
 
     do_undo  # Bob's visit is empty → undo Alice's miss (not Alice's red!)
 
-    assert_equal ["Alice:red"], shot_log
+    assert_equal [ "Alice:red" ], shot_log
     assert_equal @alice, current_visit.player
     assert_equal 1, @frame.visits.count
   end
@@ -397,7 +397,7 @@ class FramesUndoTest < ActionDispatch::IntegrationTest
 
     do_undo  # Current visit (Bob's) is empty → undo Alice's miss
 
-    assert_equal ["Alice:red"], shot_log
+    assert_equal [ "Alice:red" ], shot_log
     assert_equal @alice, current_visit.player
     assert current_visit.active?
     assert_equal 1, @frame.visits.count

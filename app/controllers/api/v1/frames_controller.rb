@@ -3,7 +3,7 @@ class Api::V1::FramesController < Api::V1::BaseController
   before_action :set_match, only: [ :index ]
 
   def index
-    frames = @match.frames.includes(:visits => :shots).order(:frame_number)
+    frames = @match.frames.includes(visits: :shots).order(:frame_number)
     render json: frames.map { |f| frame_json(f) }
   end
 
