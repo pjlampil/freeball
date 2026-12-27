@@ -14,7 +14,18 @@
 <% p1_at_table = current_player == player1 %>
 <% p2_at_table = current_player == player2 %>
 
-<div class="flex flex-col items-center gap-1.5">
+<div class="flex flex-col items-center gap-1.5"
+     data-stream-overlay
+     data-player1-id="<%= player1.id %>"
+     data-player2-id="<%= player2.id %>"
+     data-player1-name="<%= player1.name %>"
+     data-player2-name="<%= player2.name %>"
+     data-player1-points="<%= p1_score %>"
+     data-player2-points="<%= p2_score %>"
+     data-player1-frames="<%= p1_frames %>"
+     data-player2-frames="<%= p2_frames %>"
+     data-active-player-id="<%= current_player&.id %>"
+     data-break="<%= break_score %>">
   <% if active_visit && break_score > 0 %>
     <span class="rounded bg-yellow-400 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-gray-950 shadow-lg whitespace-nowrap"
           data-overlay-break data-overlay-break-player="<%= current_player.id %>">Break <%= break_score %></span>

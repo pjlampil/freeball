@@ -6,6 +6,7 @@ class Match < ApplicationRecord
   belongs_to :snooker_table, optional: true
 
   has_many :frames, dependent: :destroy
+  has_many :recordings, dependent: :destroy
 
   enum :scoring_mode,  { granular: 0, frame_score: 1 }
   enum :status,        { upcoming: 0, in_progress: 1, completed: 2 }

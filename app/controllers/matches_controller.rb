@@ -12,6 +12,7 @@ class MatchesController < ApplicationController
   end
 
   def show
+    @recordings = @match.recordings.completed.order(created_at: :desc)
     if @match.granular? && !@match.upcoming?
       visits = @match.frames.includes(visits: [ :shots, :player ]).flat_map(&:visits)
       @p1_stats = Stats.new(@match.player1, visits)

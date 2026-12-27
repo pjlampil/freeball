@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_04_19_205049) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_27_130000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -53,6 +53,23 @@ ActiveRecord::Schema[8.1].define(version: 2026_04_19_205049) do
     t.index ["player2_id"], name: "index_matches_on_player2_id"
     t.index ["snooker_table_id"], name: "index_matches_on_snooker_table_id"
     t.index ["venue_id"], name: "index_matches_on_venue_id"
+  end
+
+  create_table "recordings", force: :cascade do |t|
+    t.bigint "match_id", null: false
+    t.string "storage_key", null: false
+    t.string "upload_id"
+    t.integer "status", default: 0, null: false
+    t.string "content_type", default: "video/webm", null: false
+    t.jsonb "parts", default: [], null: false
+    t.bigint "byte_size", default: 0, null: false
+    t.integer "duration_seconds"
+    t.datetime "started_at"
+    t.datetime "completed_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["match_id"], name: "index_recordings_on_match_id"
+    t.index ["storage_key"], name: "index_recordings_on_storage_key", unique: true
   end
 
   create_table "shots", force: :cascade do |t|
@@ -117,6 +134,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_04_19_205049) do
   add_foreign_key "matches", "users", column: "player1_id"
   add_foreign_key "matches", "users", column: "player2_id"
   add_foreign_key "matches", "venues"
+  add_foreign_key "recordings", "matches"
   add_foreign_key "shots", "visits"
   add_foreign_key "snooker_tables", "venues"
   add_foreign_key "visits", "frames"

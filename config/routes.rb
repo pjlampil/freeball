@@ -40,6 +40,14 @@ Rails.application.routes.draw do
       post :start
       post :finish
     end
+    resources :recordings, only: [ :create ] do
+      member do
+        post :upload_part
+        post :complete
+        post :abort
+        get  :playback
+      end
+    end
   end
 
   # API

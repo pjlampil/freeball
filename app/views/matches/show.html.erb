@@ -139,6 +139,32 @@
     </div>
   <% end %>
 
+  <%# Match recordings %>
+  <% if @recordings&.any? %>
+    <div>
+      <h2 class="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Recordings</h2>
+      <div class="space-y-3">
+        <% @recordings.each do |recording| %>
+          <div class="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
+            <video controls preload="metadata" playsinline class="w-full bg-black aspect-video">
+              <source src="<%= playback_match_recording_path(@match, recording) %>" type="<%= recording.content_type %>">
+            </video>
+            <div class="flex items-center justify-between px-4 py-3">
+              <span class="text-xs text-gray-500">
+                <%= recording.started_at&.strftime("%b %-d, %Y %H:%M") %>
+                <% if recording.duration_seconds %>
+                  · <%= format_duration(recording.duration_seconds) %>
+                <% end %>
+              </span>
+              <%= link_to "Open video", playback_match_recording_path(@match, recording),
+                  class: "text-xs text-green-400 hover:text-green-300 font-medium" %>
+            </div>
+          </div>
+        <% end %>
+      </div>
+    </div>
+  <% end %>
+
   <%# Match stats %>
   <% if @p1_stats %>
     <div>

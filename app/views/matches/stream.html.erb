@@ -18,6 +18,7 @@
   </div>
 
   <div id="stream-status" class="text-center text-gray-500 text-sm">Camera off</div>
+  <div id="recording-status" class="text-center text-xs text-gray-500"></div>
 
   <button id="stream-btn" onclick="toggleStream()"
           class="w-full py-3 bg-red-700 hover:bg-red-600 text-white font-bold rounded-2xl text-base transition-colors active:scale-95">
@@ -25,7 +26,7 @@
   </button>
 
   <p class="text-xs text-gray-600 text-center">
-    Viewers on the watch page will see your camera feed.
+    Viewers on the watch page will see your camera feed. The match is recorded with the score overlay while you go live.
   </p>
 </div>
 
@@ -33,9 +34,14 @@
   const matchId = <%= @match.id %>
   const streamerId = "s-" + Math.random().toString(36).slice(2)
   const ICE = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] }
+  const recordingsPath = "<%= match_recordings_path(@match) %>"
+  const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || ""
+  const PART_SIZE = 5 * 1024 * 1024
+  const MAX_UPLOAD_ATTEMPTS = 3
 
   let localStream = null
   let streaming = false
+  let recordingState = null
   const peers = {} // viewerId -> RTCPeerConnection
   const pendingCandidates = new Map() // viewerId -> ICE candidates received before the answer was applied
 
@@ -117,6 +123,396 @@
     sub.perform("signal", { type: "offer", to: viewerId, from: streamerId, sdp: { type: offer.type, sdp: offer.sdp } })
   }
 
+  // ── Cloud recording with burned-in score overlay ───────────────
+  function setRecordingStatus(text, tone = "muted") {
+    const el = document.getElementById("recording-status")
+    if (!el) return
+    const colors = {
+      muted: "text-gray-500",
+      active: "text-red-400",
+      success: "text-green-400",
+      error: "text-red-400"
+    }
+    el.className = "text-center text-xs " + (colors[tone] || colors.muted)
+    el.textContent = text
+  }
+
+  function overlayDataFromDom() {
+    const el = document.querySelector("#stream-overlay-content [data-stream-overlay]")
+    if (!el) return null
+    const d = el.dataset
+    return {
+      player1Id: d.player1Id,
+      player2Id: d.player2Id,
+      player1Name: d.player1Name || "",
+      player2Name: d.player2Name || "",
+      player1Points: parseInt(d.player1Points || "0", 10),
+      player2Points: parseInt(d.player2Points || "0", 10),
+      player1Frames: parseInt(d.player1Frames || "0", 10),
+      player2Frames: parseInt(d.player2Frames || "0", 10),
+      activePlayerId: d.activePlayerId || null,
+      breakScore: parseInt(d.break || "0", 10)
+    }
+  }
+
+  function roundedRectPath(ctx, x, y, width, height, radius) {
+    const r = Math.min(radius, width / 2, height / 2)
+    ctx.beginPath()
+    ctx.moveTo(x + r, y)
+    ctx.lineTo(x + width - r, y)
+    ctx.quadraticCurveTo(x + width, y, x + width, y + r)
+    ctx.lineTo(x + width, y + height - r)
+    ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height)
+    ctx.lineTo(x + r, y + height)
+    ctx.quadraticCurveTo(x, y + height, x, y + height - r)
+    ctx.lineTo(x, y + r)
+    ctx.quadraticCurveTo(x, y, x + r, y)
+    ctx.closePath()
+  }
+
+  function fittedText(ctx, text, maxWidth) {
+    if (maxWidth <= 0) return ""
+    if (ctx.measureText(text).width <= maxWidth) return text
+    let low = 0
+    let high = text.length
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2)
+      if (ctx.measureText(text.slice(0, mid) + "…").width <= maxWidth) {
+        low = mid
+      } else {
+        high = mid - 1
+      }
+    }
+    return low > 0 ? text.slice(0, low) + "…" : ""
+  }
+
+  function drawScoreOverlay(ctx, width, height, data) {
+    const fontFamily = 'Inter, system-ui, -apple-system, "Segoe UI", sans-serif'
+    const barWidth = Math.round(width * 0.66)
+    const barHeight = Math.max(28, Math.round(barWidth * 0.0892))
+    const x = Math.round((width - barWidth) / 2)
+    const bottomMargin = Math.max(10, Math.round(height * 0.035))
+    const y = height - bottomMargin - barHeight
+    const radius = Math.round(barHeight * 0.22)
+    const midY = y + barHeight / 2 + 1
+
+    const breakScore = data.activePlayerId ? data.breakScore : 0
+    if (breakScore > 0) {
+      const fontPx = Math.max(10, Math.round(barHeight * 0.27))
+      ctx.font = `900 ${fontPx}px ${fontFamily}`
+      const label = `BREAK ${breakScore}`
+      const padX = Math.round(fontPx * 0.8)
+      const badgeWidth = Math.ceil(ctx.measureText(label).width) + padX * 2
+      const badgeHeight = Math.round(fontPx * 1.75)
+      const gap = Math.max(3, Math.round(barHeight * 0.16))
+      const badgeX = Math.round((width - badgeWidth) / 2)
+      const badgeY = y - gap - badgeHeight
+      roundedRectPath(ctx, badgeX, badgeY, badgeWidth, badgeHeight, Math.round(badgeHeight * 0.22))
+      ctx.fillStyle = "#facc15"
+      ctx.fill()
+      ctx.fillStyle = "#030712"
+      ctx.textAlign = "center"
+      ctx.textBaseline = "middle"
+      ctx.fillText(label, width / 2, badgeY + badgeHeight / 2 + 1)
+    }
+
+    roundedRectPath(ctx, x, y, barWidth, barHeight, radius)
+    ctx.save()
+    ctx.clip()
+    ctx.fillStyle = "rgba(3, 7, 18, 0.85)"
+    ctx.fillRect(x, y, barWidth, barHeight)
+
+    const centerWidth = Math.round(barHeight * 1.75)
+    const sideWidth = (barWidth - centerWidth) / 2
+    const centerX = x + sideWidth
+    const rightX = centerX + centerWidth
+    const p1Active = String(data.activePlayerId) === String(data.player1Id)
+    const p2Active = String(data.activePlayerId) === String(data.player2Id)
+
+    if (p1Active) {
+      ctx.fillStyle = "rgba(34, 197, 94, 0.15)"
+      ctx.fillRect(x, y, sideWidth, barHeight)
+    }
+    if (p2Active) {
+      ctx.fillStyle = "rgba(34, 197, 94, 0.15)"
+      ctx.fillRect(rightX, y, sideWidth, barHeight)
+    }
+    ctx.fillStyle = "rgba(255, 255, 255, 0.04)"
+    ctx.fillRect(centerX, y, centerWidth, barHeight)
+    ctx.fillStyle = "rgba(255, 255, 255, 0.10)"
+    ctx.fillRect(centerX, y, 1, barHeight)
+    ctx.fillRect(centerX + centerWidth - 1, y, 1, barHeight)
+    ctx.restore()
+
+    roundedRectPath(ctx, x, y, barWidth, barHeight, radius)
+    ctx.lineWidth = Math.max(1, barHeight * 0.02)
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.15)"
+    ctx.stroke()
+
+    const padX = Math.max(6, Math.round(barHeight * 0.24))
+    const dotRadius = Math.max(2, Math.round(barHeight * 0.052))
+    const nameFont = Math.max(10, Math.round(barHeight * 0.37))
+    const pointsFont = Math.max(12, Math.round(barHeight * 0.53))
+    const framesFont = Math.max(10, Math.round(barHeight * 0.37))
+    const gap = Math.max(4, Math.round(barHeight * 0.15))
+    const barMidY = y + barHeight / 2
+
+    // Left player: dot, name, points
+    const leftDotX = x + padX + dotRadius
+    ctx.beginPath()
+    ctx.arc(leftDotX, barMidY, dotRadius, 0, Math.PI * 2)
+    ctx.fillStyle = p1Active ? "#4ade80" : "rgba(255, 255, 255, 0.10)"
+    ctx.fill()
+
+    const p1PointsText = String(data.player1Points)
+    ctx.font = `900 ${pointsFont}px ${fontFamily}`
+    ctx.textAlign = "right"
+    ctx.textBaseline = "middle"
+    ctx.fillStyle = "#ffffff"
+    ctx.fillText(p1PointsText, x + sideWidth - padX, midY)
+    const p1PointsWidth = ctx.measureText(p1PointsText).width
+
+    ctx.font = `700 ${nameFont}px ${fontFamily}`
+    ctx.textAlign = "left"
+    const p1NameMax = (x + sideWidth - padX - p1PointsWidth - gap) - (leftDotX + dotRadius + gap)
+    ctx.fillText(fittedText(ctx, data.player1Name, p1NameMax), leftDotX + dotRadius + gap, midY)
+
+    // Right player: points, name, dot
+    const p2PointsText = String(data.player2Points)
+    ctx.font = `900 ${pointsFont}px ${fontFamily}`
+    ctx.textAlign = "left"
+    ctx.fillText(p2PointsText, rightX + padX, midY)
+    const p2PointsWidth = ctx.measureText(p2PointsText).width
+
+    const rightDotX = x + barWidth - padX - dotRadius
+    ctx.beginPath()
+    ctx.arc(rightDotX, barMidY, dotRadius, 0, Math.PI * 2)
+    ctx.fillStyle = p2Active ? "#4ade80" : "rgba(255, 255, 255, 0.10)"
+    ctx.fill()
+
+    const p2NameRight = rightDotX - dotRadius - gap
+    const p2NameMax = p2NameRight - (rightX + padX + p2PointsWidth + gap)
+    ctx.font = `700 ${nameFont}px ${fontFamily}`
+    ctx.textAlign = "right"
+    ctx.fillText(fittedText(ctx, data.player2Name, p2NameMax), p2NameRight, midY)
+
+    // Frame score in the centre
+    ctx.font = `700 ${framesFont}px ${fontFamily}`
+    ctx.textAlign = "center"
+    ctx.fillStyle = "#ffffff"
+    ctx.fillText(`${data.player1Frames} – ${data.player2Frames}`, centerX + centerWidth / 2, midY)
+  }
+
+  function drawRecordingFrame() {
+    const state = recordingState
+    if (!state || state.stopped) return
+
+    const { canvas, ctx, video } = state
+    if (video.readyState >= 2 && video.videoWidth > 0) {
+      const scale = Math.max(canvas.width / video.videoWidth, canvas.height / video.videoHeight)
+      const drawWidth = video.videoWidth * scale
+      const drawHeight = video.videoHeight * scale
+      ctx.drawImage(video, (canvas.width - drawWidth) / 2, (canvas.height - drawHeight) / 2, drawWidth, drawHeight)
+    } else {
+      ctx.fillStyle = "#000000"
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+    }
+
+    const data = overlayDataFromDom()
+    if (data) drawScoreOverlay(ctx, canvas.width, canvas.height, data)
+
+    state.rafId = requestAnimationFrame(drawRecordingFrame)
+  }
+
+  function pickRecordingMimeType() {
+    if (!window.MediaRecorder) return ""
+    const candidates = [
+      "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
+      "video/mp4",
+      "video/webm;codecs=vp9,opus",
+      "video/webm;codecs=vp8,opus",
+      "video/webm"
+    ]
+    return candidates.find(type => MediaRecorder.isTypeSupported(type)) || ""
+  }
+
+  function queuePartUpload(state, blob) {
+    if (blob.size === 0) return
+    const partNumber = state.nextPartNumber++
+    state.uploadChain = state.uploadChain
+      .then(() => state.error ? null : uploadPart(state, partNumber, blob))
+      .catch(error => { state.error = state.error || error })
+  }
+
+  function flushPendingPart(state) {
+    if (state.pendingSize === 0) return
+    const blob = new Blob(state.pendingChunks, { type: state.mediaRecorder.mimeType })
+    state.pendingChunks = []
+    state.pendingSize = 0
+    queuePartUpload(state, blob)
+  }
+
+  async function uploadPart(state, partNumber, blob) {
+    let lastError = null
+    for (let attempt = 1; attempt <= MAX_UPLOAD_ATTEMPTS; attempt++) {
+      try {
+        const response = await fetch(`${recordingsPath}/${state.id}/upload_part?part_number=${partNumber}`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/octet-stream",
+            "Accept": "application/json",
+            "X-CSRF-Token": csrfToken
+          },
+          body: blob
+        })
+        if (response.ok) return
+        lastError = new Error(`Upload failed (${response.status})`)
+        if (response.status >= 400 && response.status < 500 && ![408, 429].includes(response.status)) break
+      } catch (error) {
+        lastError = error
+      }
+      if (attempt < MAX_UPLOAD_ATTEMPTS) {
+        await new Promise(resolve => setTimeout(resolve, attempt * 1000))
+      }
+    }
+    throw lastError || new Error("Upload failed")
+  }
+
+  async function finalizeRecording(state) {
+    setRecordingStatus("Saving recording…", "active")
+    flushPendingPart(state)
+    await state.uploadChain
+
+    state.combined.getTracks().forEach(track => track.stop())
+
+    if (state.error) {
+      await fetch(`${recordingsPath}/${state.id}/abort`, {
+        method: "POST",
+        headers: { "Accept": "application/json", "X-CSRF-Token": csrfToken }
+      }).catch(() => {})
+      setRecordingStatus("Recording upload failed", "error")
+      if (recordingState === state) recordingState = null
+      return
+    }
+
+    const duration = Math.max(1, Math.round((Date.now() - state.startedAt) / 1000))
+    try {
+      const response = await fetch(`${recordingsPath}/${state.id}/complete`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Accept": "application/json",
+          "X-CSRF-Token": csrfToken
+        },
+        body: JSON.stringify({ duration_seconds: duration })
+      })
+      if (!response.ok) throw new Error(`Finalize failed (${response.status})`)
+      setRecordingStatus("✓ Recording saved", "success")
+    } catch (error) {
+      console.error("Recording finalize failed", error)
+      await fetch(`${recordingsPath}/${state.id}/abort`, {
+        method: "POST",
+        headers: { "Accept": "application/json", "X-CSRF-Token": csrfToken }
+      }).catch(() => {})
+      setRecordingStatus("Recording upload failed", "error")
+    } finally {
+      if (recordingState === state) recordingState = null
+    }
+  }
+
+  async function startRecording(stream) {
+    const mimeType = pickRecordingMimeType()
+    if (!mimeType || !HTMLCanvasElement.prototype.captureStream) {
+      setRecordingStatus("Cloud recording is not supported in this browser", "error")
+      return
+    }
+
+    let response
+    try {
+      response = await fetch(recordingsPath, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Accept": "application/json",
+          "X-CSRF-Token": csrfToken
+        },
+        body: JSON.stringify({ content_type: mimeType.split(";")[0] })
+      })
+    } catch (error) {
+      console.error("Recording start failed", error)
+      setRecordingStatus("Cloud recording unavailable", "error")
+      return
+    }
+
+    if (!response.ok) {
+      const message = await response.json().catch(() => ({}))
+      setRecordingStatus(message.error || "Cloud recording unavailable", "error")
+      return
+    }
+
+    const recording = await response.json()
+    const preview = document.getElementById("preview")
+    const trackSettings = stream.getVideoTracks()[0]?.getSettings?.() || {}
+    const canvas = document.createElement("canvas")
+    canvas.width = trackSettings.width || preview.videoWidth || 1280
+    canvas.height = trackSettings.height || preview.videoHeight || 720
+    const ctx = canvas.getContext("2d")
+
+    const combinedStream = new MediaStream()
+    canvas.captureStream(30).getVideoTracks().forEach(track => combinedStream.addTrack(track))
+    stream.getAudioTracks().forEach(track => combinedStream.addTrack(track))
+
+    const mediaRecorder = new MediaRecorder(combinedStream, { mimeType })
+    const state = {
+      id: recording.id,
+      video: preview,
+      canvas,
+      ctx,
+      mediaRecorder,
+      combined: combinedStream,
+      rafId: null,
+      pendingChunks: [],
+      pendingSize: 0,
+      uploadChain: Promise.resolve(),
+      nextPartNumber: 1,
+      startedAt: Date.now(),
+      stopped: false,
+      error: null
+    }
+    recordingState = state
+
+    mediaRecorder.addEventListener("dataavailable", event => {
+      if (!event.data || event.data.size === 0) return
+      state.pendingChunks.push(event.data)
+      state.pendingSize += event.data.size
+      if (state.pendingSize >= PART_SIZE) {
+        const blob = new Blob(state.pendingChunks, { type: mediaRecorder.mimeType })
+        state.pendingChunks = []
+        state.pendingSize = 0
+        queuePartUpload(state, blob)
+      }
+    })
+    mediaRecorder.addEventListener("stop", () => {
+      finalizeRecording(state).catch(error => {
+        console.error("Recording finalize failed", error)
+        setRecordingStatus("Recording upload failed", "error")
+        if (recordingState === state) recordingState = null
+      })
+    })
+
+    drawRecordingFrame()
+    mediaRecorder.start(1000)
+    setRecordingStatus("● Recording to cloud", "active")
+  }
+
+  function stopRecording() {
+    const state = recordingState
+    if (!state || state.stopped) return
+    state.stopped = true
+    if (state.rafId) cancelAnimationFrame(state.rafId)
+    if (state.mediaRecorder.state !== "inactive") state.mediaRecorder.stop()
+  }
+
   window.toggleStream = async function() {
     if (!window.isSecureContext) {
       document.getElementById("stream-status").textContent = "Needs HTTPS — check the URL"
@@ -128,6 +524,7 @@
     }
     if (streaming) {
       streaming = false
+      stopRecording()
       localStream.getTracks().forEach(t => t.stop())
       localStream = null
       document.getElementById("preview").srcObject = null
@@ -142,13 +539,20 @@
     } else {
       try {
         localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true })
-        document.getElementById("preview").srcObject = localStream
+        const preview = document.getElementById("preview")
+        preview.srcObject = localStream
+        await preview.play().catch(() => {})
         streaming = true
         sub.perform("signal", { type: "stream_started", streamer_id: streamerId })
         document.getElementById("stream-btn").textContent = "Stop streaming"
         document.getElementById("stream-btn").classList.replace("bg-red-700", "bg-gray-700")
         document.getElementById("stream-btn").classList.replace("hover:bg-red-600", "hover:bg-gray-600")
         document.getElementById("stream-status").textContent = "🔴 Live"
+        setRecordingStatus("Starting cloud recording…", "muted")
+        startRecording(localStream).catch(error => {
+          console.error("Recording start failed", error)
+          setRecordingStatus("Cloud recording unavailable", "error")
+        })
       } catch(e) {
         document.getElementById("stream-status").textContent = "Error: " + (e.message || e.name || e)
       }
